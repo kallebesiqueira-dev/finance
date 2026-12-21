@@ -5,11 +5,10 @@
   "type": "module",
   "main": "server.js",
   "scripts": {
-    "build": "node scripts/migrate.mjs",
-    "start": "node server.js"
+    "start": "node server.js",
+    "build": "node -e \"console.log('static frontend ready')\""
   },
   "dependencies": {
-    "@electric-sql/pglite": "^0.2.17",
-    "pg": "^8.13.1"
+    "@vercel/blob": "2.9.0"
   }
 }

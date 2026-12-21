@@ -4,19 +4,19 @@ import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { route } from "./lib/api.js";
 
-const root = fileURLToPath(new URL(".", import.meta.url));
+const root = fileURLToPath(new URL("./public/", import.meta.url));
 const port = Number(process.env.PORT || 8765);
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
   ".svg": "image/svg+xml",
   ".ico": "image/x-icon",
+  ".json": "application/json; charset=utf-8",
 };
 
-const PUBLIC_FILES = new Set(["/index.html", "/styles.css", "/app.js"]);
+const PUBLIC_FILES = new Set(["/index.html", "/styles.css", "/app.js", "/favicon.svg"]);
 
 async function readBody(req) {
   const chunks = [];
@@ -82,14 +82,16 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
     if (url.pathname.startsWith("/api/")) {
-      const response = await route(await toRequest(req));
-      await send(res, response);
+      await send(res, await route(await toRequest(req)));
       return;
     }
     await serveStatic(req, res);
   } catch (error) {
     const status = error && error.status === 413 ? 413 : 500;
-    res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "private, no-store" });
+    res.writeHead(status, {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "private, no-store",
+    });
     res.end(JSON.stringify({ error: status === 413 ? "payload_too_large" : "server_error" }));
   }
 });

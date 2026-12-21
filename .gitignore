@@ -1,2 +1,6 @@
 node_modules/
+.data/
 .pglite/
+.env
+.env.local
+.env.*.local

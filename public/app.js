@@ -248,6 +248,7 @@
   async function api(path, options = {}) {
     const response = await fetch(path, {
       ...options,
+      credentials: "same-origin",
       headers: {
         ...(options.body ? { "content-type": "application/json" } : {}),
         ...(options.headers || {}),
@@ -279,7 +280,7 @@
     saveTimer = window.setTimeout(() => {
       saveChain = saveChain.then(saveNow).catch(() => {
         setSync("error");
-        toast("Não foi possível salvar no servidor");
+        toast("Não foi possível salvar a planilha");
       });
     }, 220);
   }
@@ -304,11 +305,8 @@
 
   function renderIdentity(me) {
     const badge = $("identity-badge");
-    const name = me.name || (me.kind === "key" ? "Chave de acesso" : "Conta");
-    $("identity-name").textContent = name;
-    $("identity-email").textContent = me.simulated
-      ? `${me.email || "prévia local"} · prévia simulada`
-      : me.email || "";
+    $("identity-name").textContent = me.name || "Conta";
+    $("identity-email").textContent = me.email || "";
     badge.hidden = false;
   }
 
@@ -1337,7 +1335,7 @@
         restoreUndo();
         return;
       }
-      if (typing) return;
+      if (typing || $("app-shell").hidden) return;
       if (event.key === "/") {
         event.preventDefault();
         $("search-input").focus();
@@ -1393,28 +1391,110 @@
     }
   }
 
+  let authMode = "login";
+  let eventsBound = false;
+
+  function showAuth(message) {
+    ledgerReady = false;
+    $("app-shell").hidden = true;
+    $("auth-screen").hidden = false;
+    if (message) {
+      $("auth-error").hidden = false;
+      $("auth-error").textContent = message;
+    }
+  }
+
+  function showApp() {
+    $("auth-screen").hidden = true;
+    $("app-shell").hidden = false;
+  }
+
+  function setAuthMode(mode) {
+    authMode = mode;
+    const register = mode === "register";
+    $("tab-login").classList.toggle("is-active", !register);
+    $("tab-register").classList.toggle("is-active", register);
+    $("tab-login").setAttribute("aria-selected", String(!register));
+    $("tab-register").setAttribute("aria-selected", String(register));
+    $("auth-name-wrap").hidden = !register;
+    $("auth-name").required = register;
+    $("auth-password").autocomplete = register ? "new-password" : "current-password";
+    $("auth-submit").textContent = register ? "Criar conta" : "Entrar";
+    $("auth-error").hidden = true;
+  }
+
+  async function enterApp(me) {
+    renderIdentity(me);
+    const stored = await api("/api/ledger");
+    applyLedger(stored.ledger);
+    ledgerReady = true;
+    setSync("saved");
+    showApp();
+    $("qa-date").value = defaultDateForPeriod();
+    renderAll();
+  }
+
+  function bindAuth() {
+    $("tab-login").addEventListener("click", () => setAuthMode("login"));
+    $("tab-register").addEventListener("click", () => setAuthMode("register"));
+    $("auth-theme-toggle").addEventListener("click", () => $("theme-toggle").click());
+    $("auth-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      $("auth-error").hidden = true;
+      const payload = {
+        email: $("auth-email").value.trim(),
+        password: $("auth-password").value,
+      };
+      if (authMode === "register") payload.name = $("auth-name").value.trim();
+      try {
+        const me = await api(authMode === "register" ? "/api/auth/register" : "/api/auth/login", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        $("auth-password").value = "";
+        await enterApp(me);
+      } catch (error) {
+        $("auth-error").hidden = false;
+        $("auth-error").textContent = !error.message || error.message === "request_failed" || error.message === "unauthorized"
+          ? "Não foi possível concluir. Tente de novo."
+          : error.message;
+      }
+    });
+    $("logout-btn").addEventListener("click", async () => {
+      try {
+        await api("/api/auth/logout", { method: "POST" });
+      } catch (error) {
+        // A tela de acesso volta mesmo se a saída remota falhar.
+      }
+      ledgerReady = false;
+      state.transactions = [];
+      state.categories = BUILTIN_CATEGORIES.map((category) => ({ ...category }));
+      state.budgets = { ...DEFAULT_BUDGETS };
+      $("identity-badge").hidden = true;
+      $("auth-name").value = "";
+      $("auth-email").value = "";
+      $("auth-password").value = "";
+      setAuthMode("login");
+      showAuth();
+    });
+  }
+
   async function boot() {
     const theme = localStorage.getItem(THEME_KEY);
     applyTheme(theme === "dark" ? "dark" : "light");
-    bindEvents();
-    $("load-sample").addEventListener("click", () => loadSample());
+    if (!eventsBound) {
+      bindEvents();
+      bindAuth();
+      $("load-sample").addEventListener("click", () => loadSample());
+      eventsBound = true;
+    }
     try {
       const me = await api("/api/me");
-      renderIdentity(me);
-      const stored = await api("/api/ledger");
-      applyLedger(stored.ledger);
-      ledgerReady = true;
-      setSync("saved");
+      if (me && me.authenticated && me.id) await enterApp(me);
+      else showAuth();
     } catch (error) {
-      ledgerReady = false;
-      setSync("error");
-      $("identity-name").textContent = "Sessão indisponível";
-      $("identity-email").textContent = "Entre novamente para ver sua planilha";
-      $("identity-badge").hidden = false;
-      toast("Não foi possível carregar seus dados");
+      showAuth("Não foi possível iniciar o acesso.");
     }
-    $("qa-date").value = defaultDateForPeriod();
-    renderAll();
   }
 
   boot();
