@@ -20,7 +20,7 @@ Os valores são gravados em reais (BRL). A troca de moeda só altera a exibiçã
 ├── api/index.js            # função serverless do Vercel
 ├── lib/                    # autenticação, Blob e regras da planilha
 ├── server.js               # servidor local (`npm start`)
-├── vercel.json             # encaminha `/api/*` para `api/index.js`
+├── vercel.json             # encaminha `/api/*` para `api/index.js?__path=...`
 ├── package.json
 └── README.md
 ```
@@ -74,7 +74,7 @@ BLOB_READ_WRITE_TOKEN="seu-token" SESSION_SECRET="uma-chave-longa" npm start
 2. No [Vercel](https://vercel.com/new), importe esse repositório.
 3. Em **Storage**, crie um Blob store com acesso **Private** e conecte-o ao projeto. Isso define `BLOB_READ_WRITE_TOKEN`.
 4. Em **Settings → Environment Variables**, cadastre `SESSION_SECRET` com um valor longo e aleatório, em Production e Preview.
-5. Faça o deploy. O Vercel publica `public/` e encaminha `/api/*` para `api/index.js`.
+5. Faça o deploy. O Vercel publica `public/index.html` em `/` e encaminha `/api/*` para `api/index.js`, preservando o caminho original em `__path`. `server.js` fica só para o `npm start` local.
 
 Não use um Blob store público: os arquivos de usuário precisam permanecer privados e só o servidor, depois de validar a sessão, pode lê-los.
 

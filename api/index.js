@@ -20,6 +20,20 @@ function originalPath(req) {
   const pathOnly = raw.split("?")[0];
   const rewritten = pathOnly === "/api/index" || pathOnly === "/api/index.js" || pathOnly === "/api";
   if (!rewritten) return raw;
+
+  try {
+    const parsed = new URL(raw, "http://localhost");
+    const rawPath = parsed.searchParams.get("__path");
+    if (rawPath) {
+      const pathname = `/api/${rawPath.replace(/^\/+/, "").replace(/\/+$/, "")}`;
+      parsed.searchParams.delete("__path");
+      const query = parsed.searchParams.toString();
+      return query ? `${pathname}?${query}` : pathname;
+    }
+  } catch {
+    // Keep looking at the forwarded path headers.
+  }
+
   const forwarded = req.headers["x-forwarded-uri"] || req.headers["x-invoke-path"] || req.headers["x-matched-path"];
   if (typeof forwarded === "string" && forwarded.startsWith("/api/") && !forwarded.startsWith("/api/index")) {
     return forwarded;
