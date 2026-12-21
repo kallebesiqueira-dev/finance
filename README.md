@@ -101,7 +101,7 @@ Cada lançamento mostra a categoria pelo nome, a descrição, o pagamento, o sta
 - Categorias padrão e categorias criadas pela pessoa, cada uma com nome e cor.
 - Status `Pago` / `Pendente`, recorrência, duplicar e excluir com desfazer.
 - Metas mensais com barra de progresso, percentual e os estados dentro da meta, perto do limite e acima da meta.
-- Gráficos em canvas: despesas por categoria, com o nome e a barra de cada uma, e fluxo de caixa do ano.
+- Gráficos em canvas: despesas por categoria, com o nome e a barra de cada uma, e fluxo de caixa do ano. No computador o fluxo de caixa ocupa a altura do cartão ao lado, com grades, legenda e o total do ano.
 - Tema claro e escuro, e moedas `R$`, `€` e `US$`.
 - **Mais** no computador, e o menu **☰** no celular, reúnem exportar CSV (UTF-8 com BOM, separador `;`), backup JSON, importar JSON, limpar dados e carregar o exemplo.
 

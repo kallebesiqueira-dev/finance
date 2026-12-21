@@ -718,12 +718,12 @@
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   }
 
-  function setupCanvas(canvas) {
+  function setupCanvas(canvas, options = {}) {
     const ratio = window.devicePixelRatio || 1;
     const rect = canvas.getBoundingClientRect();
     const width = Math.floor(rect.width || canvas.clientWidth || 0);
     if (width < 40) return null;
-    const height = Math.floor(Math.min(190, Math.max(150, width * 0.42)));
+    const height = options.height || Math.floor(Math.min(190, Math.max(150, width * 0.42)));
     canvas.width = Math.floor(width * ratio);
     canvas.height = Math.floor(height * ratio);
     canvas.style.height = `${height}px`;
@@ -805,13 +805,66 @@
     return index === state.month;
   }
 
+  function formatAxis(brl) {
+    const value = toDisplayAmount(brl);
+    const symbol = state.currency === "EUR" ? "€" : state.currency === "USD" ? "US$" : "R$";
+    const abs = Math.abs(value);
+    const sign = value < 0 ? "−" : "";
+    if (abs >= 1000) {
+      const compact = abs / 1000;
+      const digits = compact >= 10 ? 0 : 1;
+      const text = state.currency === "USD"
+        ? compact.toFixed(digits)
+        : compact.toFixed(digits).replace(".", ",");
+      return `${sign}${symbol} ${text}k`;
+    }
+    return `${sign}${symbol} ${Math.round(abs)}`;
+  }
+
+  function niceMax(value) {
+    const padded = Math.max(value, 1) * 1.12;
+    const pow = 10 ** Math.floor(Math.log10(padded));
+    const fraction = padded / pow;
+    const nice = fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 2.5 ? 2.5 : fraction <= 5 ? 5 : 10;
+    return nice * pow;
+  }
+
+  function roundTopBar(ctx, x, y, w, h, radius) {
+    if (h <= 0.5) return;
+    const r = Math.min(radius, w / 2, h);
+    ctx.beginPath();
+    ctx.moveTo(x, y + h);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function renderCashflowSummary(series) {
+    const year = series.reduce((sum, item) => ({
+      income: sum.income + item.income,
+      expense: sum.expense + item.expense,
+      investment: sum.investment + item.investment,
+    }), { income: 0, expense: 0, investment: 0 });
+    const balance = year.income - year.expense - year.investment;
+    const cells = [
+      ["Receitas do ano", year.income, "in"],
+      ["Despesas do ano", year.expense, "out"],
+      ["Saldo do ano", balance, balance < 0 ? "out" : "in"],
+    ];
+    $("cashflow-summary").innerHTML = cells.map(([label, amount, tone]) => `
+      <div>
+        <span>${label}</span>
+        <strong class="money ${tone}">${escapeHtml(formatMoney(amount))}</strong>
+      </div>`).join("");
+  }
+
   function renderCashflow() {
     $("cashflow-subtitle").textContent = `Receitas e despesas em ${state.year}`;
     const canvas = $("cashflow-chart");
-    const setup = setupCanvas(canvas);
-    if (!setup) return;
-    const { ctx, width, height } = setup;
-    ctx.clearRect(0, 0, width, height);
     const series = MONTHS.map((_, month) => {
       const rows = state.transactions.filter((tx) => {
         const date = parseISO(tx.date);
@@ -819,34 +872,101 @@
       });
       return summarize(rows);
     });
-    const max = Math.max(1, ...series.flatMap((item) => [item.income, item.expense]));
-    const padL = 8;
+    renderCashflowSummary(series);
+    const desktop = window.matchMedia("(min-width: 768px)").matches;
+    let plotHeight = null;
+    if (desktop) {
+      const block = canvas.parentElement;
+      const legend = block.querySelector(".cashflow-legend");
+      const style = getComputedStyle(block);
+      const pad = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+      const legendSpace = legend ? legend.offsetHeight + 8 : 0;
+      plotHeight = Math.max(240, Math.floor(block.clientHeight - pad - legendSpace));
+    }
+    const setup = setupCanvas(canvas, plotHeight ? { height: plotHeight } : {});
+    if (!setup) return;
+    const { ctx, width, height } = setup;
+    ctx.clearRect(0, 0, width, height);
+    const max = niceMax(Math.max(1, ...series.flatMap((item) => [item.income, item.expense])));
+    const levels = 4;
+    const padL = desktop ? 58 : 8;
     const padR = 8;
-    const padT = 12;
+    const padT = 16;
     const padB = 28;
     const plotW = width - padL - padR;
     const plotH = height - padT - padB;
     const groupW = plotW / 12;
-    const barW = Math.max(4, groupW * 0.28);
-    ctx.strokeStyle = cssVar("--line");
-    ctx.beginPath();
-    ctx.moveTo(padL, padT + plotH);
-    ctx.lineTo(width - padR, padT + plotH);
-    ctx.stroke();
+    const barW = Math.max(5, Math.min(14, groupW * 0.3));
+    const baseY = padT + plotH;
+    ctx.font = "600 11px Manrope, sans-serif";
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    for (let level = 0; level < levels; level += 1) {
+      const ratio = level / (levels - 1);
+      const y = baseY - ratio * plotH;
+      const amount = max * ratio;
+      ctx.strokeStyle = cssVar("--line");
+      ctx.lineWidth = 1;
+      ctx.setLineDash(level === 0 ? [] : [3, 4]);
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(width - padR, y);
+      ctx.stroke();
+      if (desktop) {
+        ctx.setLineDash([]);
+        ctx.fillStyle = cssVar("--ink-3");
+        ctx.fillText(formatAxis(amount), padL - 8, y);
+      }
+    }
+    ctx.setLineDash([]);
+    ctx.textBaseline = "alphabetic";
     series.forEach((item, index) => {
       const x = padL + index * groupW + groupW / 2;
       const active = monthActive(index);
-      ctx.globalAlpha = active ? 1 : 0.35;
+      const incomeH = (item.income / max) * plotH;
+      const expenseH = (item.expense / max) * plotH;
+      ctx.globalAlpha = active ? 1 : 0.38;
       ctx.fillStyle = cssVar("--income");
-      ctx.fillRect(x - barW - 1, padT + plotH - (item.income / max) * plotH, barW, (item.income / max) * plotH);
+      roundTopBar(ctx, x - barW - 1.5, baseY - incomeH, barW, incomeH, 5);
       ctx.fillStyle = cssVar("--expense");
-      ctx.fillRect(x + 1, padT + plotH - (item.expense / max) * plotH, barW, (item.expense / max) * plotH);
+      roundTopBar(ctx, x + 1.5, baseY - expenseH, barW, expenseH, 5);
       ctx.globalAlpha = 1;
       ctx.fillStyle = active ? cssVar("--ink") : cssVar("--ink-3");
-      ctx.font = "700 10px Manrope, sans-serif";
+      ctx.font = active ? "800 11px Manrope, sans-serif" : "700 10px Manrope, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(MONTHS[index], x, height - 8);
     });
+    canvas._cashflow = { series, padL, groupW };
+  }
+
+  function moveCashflowTip(event) {
+    const canvas = $("cashflow-chart");
+    const tip = $("cashflow-tip");
+    const layout = canvas._cashflow;
+    if (!layout || !window.matchMedia("(min-width: 768px)").matches) {
+      tip.hidden = true;
+      return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const index = Math.floor((x - layout.padL) / layout.groupW);
+    const item = layout.series[index];
+    if (!item) {
+      tip.hidden = true;
+      return;
+    }
+    const balance = item.income - item.expense - item.investment;
+    tip.hidden = false;
+    tip.innerHTML = `
+      <strong>${MONTHS_FULL[index]}</strong>
+      <span>Receitas ${escapeHtml(formatMoney(item.income))}</span>
+      <span>Despesas ${escapeHtml(formatMoney(item.expense))}</span>
+      <span>Saldo ${escapeHtml(formatMoney(balance))}</span>`;
+    const host = canvas.parentElement.getBoundingClientRect();
+    const left = event.clientX - host.left + 12;
+    const top = event.clientY - host.top - 12;
+    tip.style.left = `${Math.min(left, host.width - tip.offsetWidth - 8)}px`;
+    tip.style.top = `${Math.max(8, top)}px`;
   }
 
   function renderCharts() {
@@ -1361,6 +1481,9 @@
       window.clearTimeout(renderCharts._timer);
       renderCharts._timer = window.setTimeout(renderCharts, 120);
     });
+    const cashflow = $("cashflow-chart");
+    cashflow.addEventListener("mousemove", moveCashflowTip);
+    cashflow.addEventListener("mouseleave", () => { $("cashflow-tip").hidden = true; });
   }
 
   async function loadSample() {

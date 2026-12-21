@@ -198,18 +198,20 @@
               <ul class="breakdown" id="donut-legend"></ul>
             </div>
           </section>
-          <section class="panel">
+          <section class="panel cashflow-panel">
             <div class="panel-head">
               <h2>Fluxo de caixa</h2>
               <p class="panel-sub" id="cashflow-subtitle">Receitas e despesas no ano</p>
             </div>
-            <div class="chart-block">
+            <div class="chart-block cashflow-chart">
               <canvas id="cashflow-chart" width="360" height="180" aria-label="Gráfico de fluxo de caixa mensal"></canvas>
-              <div class="inline-legend">
+              <div class="cashflow-tip" id="cashflow-tip" hidden></div>
+              <div class="inline-legend cashflow-legend">
                 <span><i class="key income"></i>Receitas</span>
                 <span><i class="key expense"></i>Despesas</span>
               </div>
             </div>
+            <div class="cashflow-summary" id="cashflow-summary"></div>
           </section>
         </div>
         <section class="panel recent-panel">
