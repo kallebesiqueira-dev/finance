@@ -1054,7 +1054,14 @@
     $("duplicate-entry").hidden = !tx;
     $("delete-entry").hidden = !tx;
     if (!$("entry-dialog").open) $("entry-dialog").showModal();
-    $("entry-amount").focus();
+    const touchSheet = window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 768;
+    if (touchSheet) {
+      const active = document.activeElement;
+      if (active && active !== $("entry-dialog") && $("entry-dialog").contains(active)) active.blur();
+      $("entry-dialog").focus({ preventScroll: true });
+    } else {
+      $("entry-amount").focus();
+    }
   }
 
   function closeEntry() {

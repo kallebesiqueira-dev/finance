@@ -80,7 +80,7 @@ Não use um Blob store público: os arquivos de usuário precisam permanecer pri
 
 ## Interface
 
-O app tem três seções. No computador elas ficam em abas no topo; no celular, numa barra inferior, com o botão **+** para um novo lançamento.
+O app tem três seções. No computador elas ficam em abas no topo; no celular, numa barra inferior, com o botão **+** para um novo lançamento. No iPhone e no Android a página permanece em 100% — sem zoom ao abrir e sem zoom ao tocar um campo — e a folha de lançamento abre sem focar o valor.
 
 - **Visão geral:** saldo do período, receitas, despesas e economia, mais os gráficos e os lançamentos recentes.
 - **Lançamentos:** busca, filtros e a lista agrupada por data.

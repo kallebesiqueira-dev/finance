@@ -2,7 +2,9 @@
 <html lang="pt-BR" data-theme="light">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="color-scheme" content="light dark" />
   <meta name="description" content="Aplicativo de finanças pessoais: saldo, lançamentos, metas e gráficos." />
   <title>Planilha · Finanças pessoais</title>
@@ -337,7 +339,7 @@
     </nav>
   </div>
 
-  <dialog class="sheet" id="entry-dialog" aria-labelledby="entry-title">
+  <dialog class="sheet" id="entry-dialog" aria-labelledby="entry-title" tabindex="-1">
     <form class="sheet-card" id="entry-form" autocomplete="off">
       <div class="sheet-scroll">
       <div class="sheet-handle" aria-hidden="true"></div>
