@@ -2,21 +2,16 @@
   "use strict";
 
   const THEME_KEY = "financas.theme";
-
   const MONTHS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
   const MONTHS_FULL = [
     "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
     "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
   ];
+  const WEEKDAYS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
   const METHODS = ["Pix", "Débito", "Crédito", "Dinheiro", "Transferência", "Boleto"];
-  const TYPES = {
-    income: "Receita",
-    expense: "Despesa",
-    investment: "Investimento",
-  };
-
-  // 1 unidade da moeda = X reais. Valores são armazenados em BRL.
+  const TYPES = { income: "Receita", expense: "Despesa", investment: "Investimento" };
   const RATES = { BRL: 1, USD: 5.45, EUR: 6.12 };
+  const PERIODS = ["month", "quarter", "year", "custom"];
 
   const BUILTIN_CATEGORIES = [
     { id: "moradia", name: "Moradia", type: "expense", color: "#0f766e", builtin: true },
@@ -44,28 +39,31 @@
   };
 
   const state = {
-    year: 2026,
-    month: 11,
-    annual: false,
+    view: "overview",
+    year: new Date().getFullYear(),
+    month: new Date().getMonth(),
+    periodMode: "month",
+    rangeStart: "",
+    rangeEnd: "",
     search: "",
     typeFilter: "all",
     statusFilter: "all",
     categoryFilter: "all",
-    sortKey: "date",
-    sortDir: "desc",
     currency: "BRL",
-    categories: BUILTIN_CATEGORIES.map((c) => ({ ...c })),
+    categories: BUILTIN_CATEGORIES.map((category) => ({ ...category })),
     budgets: { ...DEFAULT_BUDGETS },
     transactions: [],
   };
 
+  let pickerYear = state.year;
   let editingId = null;
   let undoPayload = null;
   let undoTimer = 0;
-  let cellEdit = null;
   let saveTimer = 0;
   let saveChain = Promise.resolve();
   let ledgerReady = false;
+  let authMode = "login";
+  let eventsBound = false;
 
   const $ = (id) => document.getElementById(id);
 
@@ -93,30 +91,89 @@
   }
 
   function parseISO(iso) {
-    const [y, m, d] = String(iso).split("-").map(Number);
-    return { year: y, month: m - 1, day: d };
+    const [year, month, day] = String(iso || "").split("-").map(Number);
+    return { year, month: month - 1, day };
   }
 
   function todayISO() {
     const now = new Date();
-    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    return isoDate(now.getFullYear(), now.getMonth(), now.getDate());
   }
 
-  function defaultDateForPeriod() {
-    const today = parseISO(todayISO());
-    if (!state.annual && today.year === state.year && today.month === state.month) {
-      return todayISO();
+  function formatBR(iso) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return "DD/MM/AAAA";
+    const { year, month, day } = parseISO(iso);
+    return `${pad(day)}/${pad(month + 1)}/${year}`;
+  }
+
+  function addDays(iso, days) {
+    const { year, month, day } = parseISO(iso);
+    const date = new Date(year, month, day);
+    date.setDate(date.getDate() + days);
+    return isoDate(date.getFullYear(), date.getMonth(), date.getDate());
+  }
+
+  function monthBounds(year, month) {
+    const last = new Date(year, month + 1, 0).getDate();
+    return { start: isoDate(year, month, 1), end: isoDate(year, month, last) };
+  }
+
+  function periodBounds() {
+    if (state.periodMode === "custom" && state.rangeStart && state.rangeEnd) {
+      return { start: state.rangeStart, end: state.rangeEnd };
     }
-    const month = state.annual ? today.month : state.month;
-    return isoDate(state.year, month, 1);
+    if (state.periodMode === "year") return { start: `${state.year}-01-01`, end: `${state.year}-12-31` };
+    if (state.periodMode === "quarter") {
+      const startMonth = Math.floor(state.month / 3) * 3;
+      return { start: monthBounds(state.year, startMonth).start, end: monthBounds(state.year, startMonth + 2).end };
+    }
+    return monthBounds(state.year, state.month);
+  }
+
+  function previousBounds() {
+    if (state.periodMode === "quarter") {
+      const startMonth = Math.floor(state.month / 3) * 3;
+      const start = new Date(state.year, startMonth - 3, 1);
+      return {
+        start: monthBounds(start.getFullYear(), start.getMonth()).start,
+        end: monthBounds(start.getFullYear(), start.getMonth() + 2).end,
+      };
+    }
+    if (state.periodMode === "year") return { start: `${state.year - 1}-01-01`, end: `${state.year - 1}-12-31` };
+    if (state.periodMode === "custom") {
+      const { start, end } = periodBounds();
+      const a = parseISO(start);
+      const b = parseISO(end);
+      const days = Math.round((Date.UTC(b.year, b.month, b.day) - Date.UTC(a.year, a.month, a.day)) / 86400000) + 1;
+      return { start: addDays(start, -days), end: addDays(start, -1) };
+    }
+    const previous = new Date(state.year, state.month - 1, 1);
+    return monthBounds(previous.getFullYear(), previous.getMonth());
+  }
+
+  function periodTitle() {
+    if (state.periodMode === "year") return String(state.year);
+    if (state.periodMode === "quarter") {
+      const start = Math.floor(state.month / 3) * 3;
+      return `${MONTHS_FULL[start]} – ${MONTHS_FULL[start + 2]}`;
+    }
+    if (state.periodMode === "custom") return `${formatBR(state.rangeStart)} – ${formatBR(state.rangeEnd)}`;
+    return `${MONTHS_FULL[state.month]} ${state.year}`;
+  }
+
+  function periodHint() {
+    if (state.periodMode === "year") return "Ano inteiro";
+    if (state.periodMode === "quarter") return `${Math.floor(state.month / 3) + 1}º trimestre de ${state.year}`;
+    if (state.periodMode === "custom") return "Período personalizado";
+    return "Toque para escolher o mês";
   }
 
   function categoryById(id) {
-    return state.categories.find((c) => c.id === id) || state.categories.find((c) => c.id === "outros");
+    return state.categories.find((category) => category.id === id) || state.categories.find((category) => category.id === "outros");
   }
 
   function categoriesForType(type) {
-    return state.categories.filter((c) => c.type === type);
+    return state.categories.filter((category) => category.type === type);
   }
 
   function round2(n) {
@@ -136,13 +193,10 @@
     let text = String(raw ?? "").trim();
     if (!text) return NaN;
     text = text.replace(/[R$\s€]/g, "").replace(/USD|EUR|BRL/gi, "");
-    if (text.includes(",") && text.includes(".")) {
-      text = text.replace(/\./g, "").replace(",", ".");
-    } else if (text.includes(",")) {
-      text = text.replace(",", ".");
-    }
-    const n = Number(text);
-    return Number.isFinite(n) ? n : NaN;
+    if (text.includes(",") && text.includes(".")) text = text.replace(/\./g, "").replace(",", ".");
+    else if (text.includes(",")) text = text.replace(",", ".");
+    const value = Number(text);
+    return Number.isFinite(value) ? value : NaN;
   }
 
   function formatMoney(brl, { signed = false, type = null } = {}) {
@@ -154,50 +208,26 @@
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     }).format(Math.abs(value));
-    if (!signed) return value < 0 ? `−${formatted}` : formatted;
-    if (type === "income") return `+${formatted}`;
-    if (type === "expense" || type === "investment") return `−${formatted}`;
-    return value < 0 ? `−${formatted}` : formatted;
+    if (signed) {
+      if (type === "income") return `+ ${formatted}`;
+      if (type === "expense" || type === "investment") return `− ${formatted}`;
+    }
+    return value < 0 ? `− ${formatted}` : formatted;
   }
 
   function formatPlainAmount(brl) {
-    const value = toDisplayAmount(brl);
     const locale = state.currency === "USD" ? "en-US" : "pt-BR";
-    return new Intl.NumberFormat(locale, {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(value);
+    return new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(toDisplayAmount(brl));
   }
 
-  function formatDate(iso) {
-    const { day, month } = parseISO(iso);
-    return `${pad(day)}/${pad(month + 1)}`;
-  }
-
-  function periodLabel() {
-    return state.annual ? `Visão anual ${state.year}` : `${MONTHS_FULL[state.month]} ${state.year}`;
-  }
-
-  function inPeriod(tx, year, month, annual) {
-    const d = parseISO(tx.date);
-    if (d.year !== year) return false;
-    return annual || d.month === month;
-  }
-
-  function periodTransactions(year = state.year, month = state.month, annual = state.annual) {
-    return state.transactions.filter((tx) => inPeriod(tx, year, month, annual));
-  }
-
-  function previousPeriod() {
-    if (state.annual) return { year: state.year - 1, month: 0, annual: true };
-    if (state.month === 0) return { year: state.year - 1, month: 11, annual: false };
-    return { year: state.year, month: state.month - 1, annual: false };
+  function rowsInBounds(bounds) {
+    return state.transactions.filter((tx) => tx.date >= bounds.start && tx.date <= bounds.end);
   }
 
   function summarize(list) {
-    const income = list.filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0);
-    const expense = list.filter((t) => t.type === "expense").reduce((s, t) => s + t.amount, 0);
-    const investment = list.filter((t) => t.type === "investment").reduce((s, t) => s + t.amount, 0);
+    const income = list.filter((tx) => tx.type === "income").reduce((sum, tx) => sum + tx.amount, 0);
+    const expense = list.filter((tx) => tx.type === "expense").reduce((sum, tx) => sum + tx.amount, 0);
+    const investment = list.filter((tx) => tx.type === "investment").reduce((sum, tx) => sum + tx.amount, 0);
     const balance = income - expense - investment;
     const savings = income > 0 ? ((income - expense) / income) * 100 : 0;
     return { income, expense, investment, balance, savings, count: list.length };
@@ -218,13 +248,8 @@
   }
 
   function setSync(status) {
+    const labels = { idle: "Salvo", saving: "Salvando…", saved: "Salvo", error: "Erro ao salvar" };
     const el = $("sync-status");
-    const labels = {
-      idle: "Salvo",
-      saving: "Salvando…",
-      saved: "Salvo",
-      error: "Erro ao salvar",
-    };
     el.dataset.state = status;
     el.textContent = labels[status] || "Salvo";
   }
@@ -240,7 +265,10 @@
         theme: document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light",
         year: state.year,
         month: state.month,
-        annual: state.annual,
+        annual: state.periodMode === "year",
+        period: state.periodMode,
+        rangeStart: state.rangeStart,
+        rangeEnd: state.rangeEnd,
       },
     };
   }
@@ -266,10 +294,7 @@
   async function saveNow() {
     if (!ledgerReady) return;
     setSync("saving");
-    await api("/api/ledger", {
-      method: "PUT",
-      body: JSON.stringify({ ledger: ledgerPayload() }),
-    });
+    await api("/api/ledger", { method: "PUT", body: JSON.stringify({ ledger: ledgerPayload() }) });
     setSync("saved");
   }
 
@@ -285,60 +310,32 @@
     }, 220);
   }
 
-  function applyLedger(ledger) {
-    applyImported(
-      {
-        categories: ledger.categories,
-        budgets: ledger.budgets,
-        transactions: ledger.transactions,
-        year: ledger.preferences?.year,
-        month: ledger.preferences?.month,
-        annual: ledger.preferences?.annual,
-      },
-      { persist: false },
-    );
-    if (ledger.preferences?.currency && RATES[ledger.preferences.currency]) {
-      state.currency = ledger.preferences.currency;
-    }
-    if (ledger.preferences?.theme) applyTheme(ledger.preferences.theme);
+  function applyTheme(theme) {
+    const next = theme === "dark" ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", next);
+    localStorage.setItem(THEME_KEY, next);
   }
 
-  function renderIdentity(me) {
-    const badge = $("identity-badge");
-    $("identity-name").textContent = me.name || "Conta";
-    $("identity-email").textContent = me.email || "";
-    badge.hidden = false;
+  function toggleTheme() {
+    const current = document.documentElement.getAttribute("data-theme");
+    applyTheme(current === "dark" ? "light" : "dark");
+    if (ledgerReady) {
+      persist();
+      renderCharts();
+    }
   }
 
-  function renderEmptyBanner() {
-    $("empty-banner").hidden = state.transactions.length > 0;
-  }
-
-  function applyImported(data, { persist: shouldPersist = true } = {}) {
-    if (!data || !Array.isArray(data.transactions)) {
-      throw new Error("JSON inválido");
-    }
-    const cats = Array.isArray(data.categories) && data.categories.length
-      ? data.categories
-      : BUILTIN_CATEGORIES.map((c) => ({ ...c }));
-    state.categories = cats.map((c) => ({
-      id: String(c.id),
-      name: String(c.name || "Categoria"),
-      type: TYPES[c.type] ? c.type : "expense",
-      color: /^#[0-9a-fA-F]{6}$/.test(c.color) ? c.color : "#64748b",
-      builtin: Boolean(c.builtin),
-    }));
-    for (const builtin of BUILTIN_CATEGORIES) {
-      if (!state.categories.some((c) => c.id === builtin.id)) {
-        state.categories.push({ ...builtin });
-      }
-    }
-    state.budgets = { ...DEFAULT_BUDGETS, ...(data.budgets || {}) };
-    state.transactions = data.transactions.map(normalizeTx).filter(Boolean);
-    if (Number.isInteger(data.year)) state.year = data.year;
-    if (Number.isInteger(data.month) && data.month >= 0 && data.month <= 11) state.month = data.month;
-    if (typeof data.annual === "boolean") state.annual = data.annual;
-    if (shouldPersist) persist();
+  function applyPreferences(prefs = {}) {
+    if (prefs.currency && RATES[prefs.currency]) state.currency = prefs.currency;
+    if (prefs.theme) applyTheme(prefs.theme);
+    const year = Number(prefs.year);
+    const month = Number(prefs.month);
+    if (Number.isInteger(year) && year >= 2000 && year <= 2100) state.year = year;
+    if (Number.isInteger(month) && month >= 0 && month <= 11) state.month = month;
+    state.periodMode = PERIODS.includes(prefs.period) ? prefs.period : prefs.annual ? "year" : "month";
+    state.rangeStart = /^\d{4}-\d{2}-\d{2}$/.test(prefs.rangeStart) ? prefs.rangeStart : "";
+    state.rangeEnd = /^\d{4}-\d{2}-\d{2}$/.test(prefs.rangeEnd) ? prefs.rangeEnd : "";
+    if (state.periodMode === "custom" && (!state.rangeStart || !state.rangeEnd)) state.periodMode = "month";
   }
 
   function normalizeTx(tx) {
@@ -360,283 +357,359 @@
     };
   }
 
-  function filteredRows() {
-    const q = state.search.trim().toLowerCase();
-    let rows = periodTransactions();
-    if (state.typeFilter !== "all") rows = rows.filter((t) => t.type === state.typeFilter);
-    if (state.statusFilter !== "all") rows = rows.filter((t) => t.status === state.statusFilter);
-    if (state.categoryFilter !== "all") rows = rows.filter((t) => t.categoryId === state.categoryFilter);
-    if (q) {
-      rows = rows.filter((t) => {
-        const cat = categoryById(t.categoryId);
-        return [t.description, t.notes, t.method, cat?.name, TYPES[t.type]]
-          .join(" ")
-          .toLowerCase()
-          .includes(q);
-      });
+  function applyImported(data, { persist: shouldPersist = true } = {}) {
+    if (!data || !Array.isArray(data.transactions)) throw new Error("JSON inválido");
+    const cats = Array.isArray(data.categories) && data.categories.length ? data.categories : BUILTIN_CATEGORIES.map((category) => ({ ...category }));
+    state.categories = cats.map((category) => ({
+      id: String(category.id),
+      name: String(category.name || "Categoria"),
+      type: TYPES[category.type] ? category.type : "expense",
+      color: /^#[0-9a-fA-F]{6}$/.test(category.color) ? category.color : "#64748b",
+      builtin: Boolean(category.builtin),
+    }));
+    for (const builtin of BUILTIN_CATEGORIES) {
+      if (!state.categories.some((category) => category.id === builtin.id)) state.categories.push({ ...builtin });
     }
-    const dir = state.sortDir === "asc" ? 1 : -1;
-    rows.sort((a, b) => {
-      let av;
-      let bv;
-      switch (state.sortKey) {
-        case "description":
-          av = a.description.toLowerCase();
-          bv = b.description.toLowerCase();
-          break;
-        case "category":
-          av = categoryById(a.categoryId)?.name || "";
-          bv = categoryById(b.categoryId)?.name || "";
-          break;
-        case "amount":
-          av = a.amount;
-          bv = b.amount;
-          break;
-        case "method":
-          av = a.method;
-          bv = b.method;
-          break;
-        case "status":
-          av = a.status;
-          bv = b.status;
-          break;
-        case "date":
-        default:
-          av = a.date;
-          bv = b.date;
-          break;
-      }
-      if (av < bv) return -1 * dir;
-      if (av > bv) return 1 * dir;
-      return 0;
+    state.budgets = { ...DEFAULT_BUDGETS, ...(data.budgets || {}) };
+    state.transactions = data.transactions.map(normalizeTx).filter(Boolean);
+    const prefs = data.preferences && typeof data.preferences === "object" ? data.preferences : {};
+    applyPreferences({
+      ...prefs,
+      year: Number.isInteger(data.year) ? data.year : prefs.year,
+      month: Number.isInteger(data.month) ? data.month : prefs.month,
+      annual: typeof data.annual === "boolean" ? data.annual : prefs.annual,
+      currency: data.currencyDisplay || prefs.currency,
     });
-    return rows;
+    if (shouldPersist) persist();
+  }
+
+  function applyLedger(ledger) {
+    applyImported({
+      categories: ledger.categories,
+      budgets: ledger.budgets,
+      transactions: ledger.transactions,
+      preferences: ledger.preferences,
+    }, { persist: false });
+  }
+
+  function filtersActive() {
+    return Boolean(state.search.trim() || state.typeFilter !== "all" || state.statusFilter !== "all" || state.categoryFilter !== "all");
+  }
+
+  function filteredRows() {
+    const query = state.search.trim().toLowerCase();
+    const compact = query.replace(/\s/g, "").replace(/\./g, "").replace(",", ".");
+    return rowsInBounds(periodBounds())
+      .filter((tx) => state.typeFilter === "all" || tx.type === state.typeFilter)
+      .filter((tx) => state.statusFilter === "all" || tx.status === state.statusFilter)
+      .filter((tx) => state.categoryFilter === "all" || tx.categoryId === state.categoryFilter)
+      .filter((tx) => {
+        if (!query) return true;
+        const category = categoryById(tx.categoryId);
+        const haystack = [
+          tx.description,
+          tx.notes,
+          tx.method,
+          category?.name,
+          TYPES[tx.type],
+          tx.status === "paid" ? "pago" : "pendente",
+          formatPlainAmount(tx.amount),
+          formatMoney(tx.amount),
+          String(tx.amount),
+        ].join(" ").toLowerCase();
+        return haystack.includes(query) || (compact && String(tx.amount).includes(compact));
+      })
+      .sort((a, b) => b.date.localeCompare(a.date) || a.description.localeCompare(b.description, "pt"));
+  }
+
+  function moneyClass(type) {
+    if (type === "income") return "in";
+    if (type === "investment") return "invest";
+    return "out";
+  }
+
+  function categoryPill(category) {
+    const color = /^#[0-9a-fA-F]{6}$/.test(category?.color) ? category.color : "#64748b";
+    const name = category?.name || "Categoria";
+    return `<span class="cat-pill" style="--cat:${escapeHtml(color)}"><span class="cat-mark" style="background:${escapeHtml(color)}" aria-hidden="true"></span><span class="cat-name">${escapeHtml(name)}</span></span>`;
+  }
+
+  function dayHeading(iso) {
+    const { year, month, day } = parseISO(iso);
+    const weekday = WEEKDAYS[new Date(Date.UTC(year, month, day)).getUTCDay()];
+    const base = `${day} de ${MONTHS_FULL[month].toLowerCase()}`;
+    const label = state.periodMode === "month" ? base : `${base} de ${year}`;
+    return `${label} · ${weekday}`;
+  }
+
+  function txArticle(tx) {
+    const category = categoryById(tx.categoryId);
+    const meta = [tx.method, tx.status === "paid" ? "Pago" : "Pendente", tx.recurring ? "Recorrente" : "", tx.notes].filter(Boolean).join(" · ");
+    return `
+      <article class="tx${tx.status === "pending" ? " is-pending" : ""}" data-id="${escapeHtml(tx.id)}">
+        <div class="tx-main">
+          ${categoryPill(category)}
+          <div class="tx-copy">
+            <strong>${escapeHtml(tx.description)}</strong>
+            <span>${escapeHtml(meta)}</span>
+          </div>
+        </div>
+        <div class="tx-side">
+          <strong class="money ${moneyClass(tx.type)}">${escapeHtml(formatMoney(tx.amount, { signed: true, type: tx.type }))}</strong>
+          <div class="tx-actions">
+            <button type="button" data-action="edit">Editar</button>
+            <button type="button" data-action="delete">Excluir</button>
+          </div>
+        </div>
+      </article>`;
+  }
+
+  function groupedList(rows) {
+    if (!rows.length) return "";
+    let html = "";
+    let current = "";
+    for (const tx of rows) {
+      if (tx.date !== current) {
+        if (current) html += "</section>";
+        current = tx.date;
+        html += `<section class="day-group"><h3 class="day-heading">${escapeHtml(dayHeading(tx.date))}</h3>`;
+      }
+      html += txArticle(tx);
+    }
+    return `${html}</section>`;
   }
 
   function fillCategorySelect(select, type, selected) {
     const list = categoriesForType(type);
-    select.innerHTML = list
-      .map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`)
-      .join("");
-    if (selected && list.some((c) => c.id === selected)) select.value = selected;
+    select.innerHTML = list.map((category) => `<option value="${escapeHtml(category.id)}">${escapeHtml(category.name)}</option>`).join("");
+    if (selected && list.some((category) => category.id === selected)) select.value = selected;
     else if (list[0]) select.value = list[0].id;
   }
 
-  function renderMonths() {
-    $("year-label").textContent = String(state.year);
-    const nav = $("month-nav");
-    const chips = MONTHS.map((label, index) => {
-      const active = !state.annual && state.month === index ? " is-active" : "";
-      return `<button type="button" class="month-chip${active}" role="tab" aria-selected="${!state.annual && state.month === index}" data-month="${index}">${label}</button>`;
+  function syncDateLabel(inputId, labelId) {
+    $(labelId).textContent = formatBR($(inputId).value);
+  }
+
+  function syncEntryType() {
+    const type = $("entry-type").value;
+    document.querySelectorAll("[data-entry-type]").forEach((button) => {
+      button.classList.toggle("is-active", button.dataset.entryType === type);
     });
-    chips.push(
-      `<button type="button" class="month-chip${state.annual ? " is-active" : ""}" role="tab" aria-selected="${state.annual}" data-month="annual">Visão Anual</button>`
-    );
-    nav.innerHTML = chips.join("");
-    const active = nav.querySelector(".month-chip.is-active");
-    if (active) {
-      const target = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
-      nav.scrollLeft = Math.max(0, target);
+  }
+
+  function setView(view) {
+    state.view = view;
+    document.querySelectorAll("[data-view-panel]").forEach((panel) => {
+      panel.hidden = panel.dataset.viewPanel !== view;
+    });
+    document.querySelectorAll(".tab[data-view-tab]").forEach((tab) => {
+      const active = tab.dataset.viewTab === view;
+      tab.classList.toggle("is-active", active);
+      tab.setAttribute("aria-selected", String(active));
+    });
+    if (view === "overview") requestAnimationFrame(renderCharts);
+  }
+
+  function renderCurrency() {
+    document.querySelectorAll(".currency-btn").forEach((button) => {
+      const active = button.dataset.currency === state.currency;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+    $("currency-select").value = state.currency;
+  }
+
+  function renderPeriod() {
+    $("period-title").textContent = periodTitle();
+    $("period-hint").textContent = periodHint();
+    $("sheet-subtitle").textContent = periodTitle();
+    $("period-label").setAttribute("aria-expanded", String(!$("month-picker").hidden));
+    const now = new Date();
+    const last = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const activeQuick = {
+      this: state.periodMode === "month" && state.year === now.getFullYear() && state.month === now.getMonth(),
+      last: state.periodMode === "month" && state.year === last.getFullYear() && state.month === last.getMonth(),
+      quarter: state.periodMode === "quarter",
+      year: state.periodMode === "year",
+      custom: state.periodMode === "custom",
+    };
+    document.querySelectorAll("[data-quick]").forEach((button) => {
+      const active = Boolean(activeQuick[button.dataset.quick]);
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+    $("custom-range").hidden = state.periodMode !== "custom";
+    if (state.periodMode === "custom") {
+      $("range-start").value = state.rangeStart;
+      $("range-end").value = state.rangeEnd;
+      syncDateLabel("range-start", "range-start-label");
+      syncDateLabel("range-end", "range-end-label");
     }
+    renderPicker();
+  }
+
+  function renderPicker() {
+    $("picker-year").textContent = String(pickerYear);
+    $("picker-months").innerHTML = MONTHS.map((label, index) => {
+      const active = state.periodMode === "month" && pickerYear === state.year && state.month === index;
+      return `<button type="button" class="${active ? "is-active" : ""}" data-pick-month="${index}" aria-pressed="${active}">${label}</button>`;
+    }).join("");
+  }
+
+  function closePicker() {
+    $("month-picker").hidden = true;
+    $("period-label").setAttribute("aria-expanded", "false");
+  }
+
+  function togglePicker() {
+    if ($("month-picker").hidden) {
+      pickerYear = state.year;
+      $("month-picker").hidden = false;
+      $("period-label").setAttribute("aria-expanded", "true");
+      renderPicker();
+    } else closePicker();
   }
 
   function renderKpis() {
-    const current = summarize(periodTransactions());
-    const prev = previousPeriod();
-    const previousRows = periodTransactions(prev.year, prev.month, prev.annual);
+    const current = summarize(rowsInBounds(periodBounds()));
+    const previousRows = rowsInBounds(previousBounds());
     const previous = previousRows.length ? summarize(previousRows) : null;
-    const suffix = state.annual ? "vs. ano anterior" : "vs. mês anterior";
-
-    const items = [
-      {
-        key: "balance",
-        label: "Saldo líquido",
-        value: formatMoney(current.balance),
-        cls: current.balance < 0 ? "expense" : "",
-        delta: previous ? deltaText(current.balance, previous.balance, { suffix }) : { text: "Sem base anterior", cls: "" },
-      },
-      {
-        key: "income",
-        label: "Total de receitas",
-        value: formatMoney(current.income),
-        cls: "income",
-        delta: previous ? deltaText(current.income, previous.income, { suffix }) : { text: "Sem base anterior", cls: "" },
-      },
-      {
-        key: "expense",
-        label: "Total de despesas",
-        value: formatMoney(current.expense),
-        cls: "expense",
-        delta: previous ? deltaText(current.expense, previous.expense, { invert: true, suffix }) : { text: "Sem base anterior", cls: "" },
-      },
-      {
-        key: "invest",
-        label: "Investimentos",
-        value: formatMoney(current.investment),
-        cls: "invest",
-        delta: previous ? deltaText(current.investment, previous.investment, { suffix }) : { text: "Sem base anterior", cls: "" },
-      },
-      {
-        key: "savings",
-        label: "Taxa de poupança",
-        value: `${current.savings.toFixed(1).replace(".", ",")}%`,
-        cls: current.savings < 10 ? "warn" : "income",
-        delta: previous
-          ? deltaText(current.savings, previous.savings, { suffix })
-          : { text: "Sem base anterior", cls: "" },
-      },
-    ];
-
-    $("kpi-strip").innerHTML = items
-      .map(
-        (item) => `
-        <article class="kpi ${item.cls}">
-          <div class="kpi-label"><span>${item.label}</span></div>
-          <div class="kpi-value">${escapeHtml(item.value)}</div>
-          <div class="kpi-delta ${item.delta.cls}">${escapeHtml(item.delta.text)}</div>
-        </article>`
-      )
-      .join("");
+    const suffix = {
+      month: "vs. mês anterior",
+      quarter: "vs. trimestre anterior",
+      year: "vs. ano anterior",
+      custom: "vs. período anterior",
+    }[state.periodMode];
+    const balanceDelta = previous ? deltaText(current.balance, previous.balance, { suffix }) : { text: "Sem base anterior", cls: "" };
+    const incomeDelta = previous ? deltaText(current.income, previous.income, { suffix }) : { text: "Sem base anterior", cls: "" };
+    const expenseDelta = previous ? deltaText(current.expense, previous.expense, { invert: true, suffix }) : { text: "Sem base anterior", cls: "" };
+    const savingsDelta = previous ? deltaText(current.savings, previous.savings, { suffix }) : { text: current.income ? "Sem base anterior" : "Sem receitas no período", cls: "" };
+    const savings = `${current.savings.toFixed(1).replace(".", ",")}%`;
+    const card = (label, value, cls, delta) => `
+      <article class="stat ${cls}">
+        <div class="stat-label">${label}</div>
+        <div class="stat-value">${escapeHtml(value)}</div>
+        <p class="stat-delta ${delta.cls}">${escapeHtml(delta.text)}</p>
+      </article>`;
+    $("kpi-strip").innerHTML = `
+      <article class="hero-balance">
+        <div class="kpi-label"><span>Saldo do período</span></div>
+        <div class="kpi-value">${escapeHtml(formatMoney(current.balance))}</div>
+        <p class="kpi-delta ${balanceDelta.cls}">${escapeHtml(balanceDelta.text)}</p>
+        <p class="hero-note">Investido ${escapeHtml(formatMoney(current.investment))}</p>
+      </article>
+      <div class="stat-grid">
+        ${card("Receitas", formatMoney(current.income), "income", incomeDelta)}
+        ${card("Despesas", formatMoney(current.expense), "expense", expenseDelta)}
+        ${card("Economia", savings, current.savings < 10 ? "warn" : "income", savingsDelta)}
+      </div>`;
   }
 
   function renderFilters() {
-    const typeChips = [
-      ["all", "Todos"],
-      ["income", "Receitas"],
-      ["expense", "Despesas"],
-      ["investment", "Investimentos"],
-    ];
-    const statusChips = [
-      ["all", "Qualquer status"],
-      ["paid", "Pago"],
-      ["pending", "Pendente"],
-    ];
-    const breakChip = `<span class="filter-break" aria-hidden="true"></span>`;
-    const usedCats = [...new Set(periodTransactions().map((t) => t.categoryId))]
-      .map((id) => categoryById(id))
-      .filter(Boolean);
-
-    const html = [
-      ...typeChips.map(
-        ([id, label]) =>
-          `<button type="button" class="chip${state.typeFilter === id ? " is-active" : ""}" data-filter="type" data-value="${id}">${label}</button>`
-      ),
-      ...statusChips.map(
-        ([id, label]) =>
-          `<button type="button" class="chip${state.statusFilter === id ? " is-active" : ""}" data-filter="status" data-value="${id}">${label}</button>`
-      ),
-      breakChip,
-      `<button type="button" class="chip${state.categoryFilter === "all" ? " is-active" : ""}" data-filter="category" data-value="all">Todas as categorias</button>`,
-      ...usedCats.map(
-        (c) =>
-          `<button type="button" class="chip${state.categoryFilter === c.id ? " is-active" : ""}" data-filter="category" data-value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</button>`
-      ),
-    ];
-    $("filter-row").innerHTML = html.join("");
-  }
-
-  function amountClass(type) {
-    if (type === "income") return "amount-income";
-    if (type === "investment") return "amount-invest";
-    return "amount-expense";
-  }
-
-  function renderTable() {
-    const rows = filteredRows();
-    const body = $("sheet-body");
-    $("sheet-subtitle").textContent = periodLabel();
-
-    document.querySelectorAll(".sort-btn").forEach((btn) => {
-      const active = btn.dataset.sort === state.sortKey;
-      btn.classList.toggle("is-active", active);
-      btn.setAttribute("aria-sort", active ? (state.sortDir === "asc" ? "ascending" : "descending") : "none");
+    document.querySelectorAll("[data-type-filter]").forEach((button) => {
+      const active = button.dataset.typeFilter === state.typeFilter;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
     });
-
-    if (!rows.length) {
-      body.innerHTML = `<tr class="empty-row"><td colspan="9">Nenhum lançamento neste recorte. Ajuste os filtros ou adicione uma linha.</td></tr>`;
-    } else {
-      body.innerHTML = rows
-        .map((tx) => {
-          const cat = categoryById(tx.categoryId);
-          return `
-            <tr data-id="${escapeHtml(tx.id)}" class="${tx.status === "pending" ? "is-pending" : ""}">
-              <td class="editable" data-field="date">${escapeHtml(formatDate(tx.date))}</td>
-              <td class="editable desc" data-field="description" title="${escapeHtml(tx.description)}">${escapeHtml(tx.description)}</td>
-              <td class="editable" data-field="categoryId">
-                <span class="pill" style="--pill:${escapeHtml(cat.color)}"><i></i>${escapeHtml(cat.name)}</span>
-              </td>
-              <td class="editable num ${amountClass(tx.type)}" data-field="amount">${escapeHtml(formatMoney(tx.amount, { signed: true, type: tx.type }))}</td>
-              <td class="editable" data-field="method">${escapeHtml(tx.method)}</td>
-              <td>
-                <button type="button" class="status-btn ${tx.status}" data-action="toggle-status">${tx.status === "paid" ? "Pago" : "Pendente"}</button>
-              </td>
-              <td>
-                <button type="button" class="recur${tx.recurring ? " is-on" : ""}" data-action="toggle-recurring">${tx.recurring ? "Sim" : "Não"}</button>
-              </td>
-              <td class="editable notes" data-field="notes" title="${escapeHtml(tx.notes)}">${escapeHtml(tx.notes || "—")}</td>
-              <td>
-                <div class="row-actions">
-                  <button type="button" data-action="edit" title="Editar detalhes" aria-label="Editar detalhes">
-                    <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M3 11.5 11.2 3.3a1.2 1.2 0 0 1 1.7 1.7L4.7 13.2 2.5 13.7Z" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
-                  </button>
-                  <button type="button" data-action="duplicate" title="Duplicar" aria-label="Duplicar">
-                    <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="5" y="5" width="8" height="8" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3.5 10.5V3.8A1.3 1.3 0 0 1 4.8 2.5H11" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
-                  </button>
-                  <button type="button" data-action="delete" title="Excluir" aria-label="Excluir">
-                    <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M3.5 4.5h9M6 4.5V3.4h4v1.1M5 4.5l.5 8h5l.5-8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
-                  </button>
-                </div>
-              </td>
-            </tr>`;
-        })
-        .join("");
+    document.querySelectorAll("[data-status-filter]").forEach((button) => {
+      const active = button.dataset.statusFilter === state.statusFilter;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+    const chips = [`<button type="button" class="cat-chip${state.categoryFilter === "all" ? " is-active" : ""}" data-category="all" aria-pressed="${state.categoryFilter === "all"}">Todas</button>`];
+    for (const category of state.categories) {
+      const active = state.categoryFilter === category.id;
+      chips.push(`<button type="button" class="cat-chip${active ? " is-active" : ""}" data-category="${escapeHtml(category.id)}" aria-pressed="${active}"><span class="cat-mark" style="background:${escapeHtml(category.color)}" aria-hidden="true"></span><span>${escapeHtml(category.name)}</span></button>`);
     }
-
-    const sum = rows.reduce((acc, tx) => {
-      if (tx.type === "income") return acc + tx.amount;
-      return acc - tx.amount;
-    }, 0);
-    $("footer-count").textContent = `${rows.length} ${rows.length === 1 ? "lançamento" : "lançamentos"}`;
-    $("footer-sum").textContent = formatMoney(sum);
-    $("footer-sum").className = `num ${sum < 0 ? "amount-expense" : "amount-income"}`;
-    $("footer-note").textContent = "Soma filtrada (receitas − saídas)";
+    $("category-filter").innerHTML = chips.join("");
+    if ($("search-input").value !== state.search) $("search-input").value = state.search;
+    $("search-clear").hidden = !state.search;
   }
 
-  function budgetRows() {
-    const expenseCats = state.categories.filter((c) => c.type === "expense");
-    const source = periodTransactions();
-    return expenseCats.map((cat) => {
-      const spent = source.filter((t) => t.type === "expense" && t.categoryId === cat.id).reduce((s, t) => s + t.amount, 0);
-      const monthly = Number(state.budgets[cat.id] || 0);
-      const limit = state.annual ? monthly * 12 : monthly;
-      const ratio = limit > 0 ? spent / limit : 0;
-      return { cat, spent, monthly, limit, ratio };
-    });
+  function renderResult(rows) {
+    const signed = rows.reduce((sum, tx) => sum + (tx.type === "income" ? tx.amount : -tx.amount), 0);
+    const noun = rows.length === 1 ? "lançamento" : "lançamentos";
+    $("result-meta").innerHTML = `${rows.length} ${noun} · subtotal <strong class="money ${signed < 0 ? "out" : "in"}">${escapeHtml(formatMoney(signed))}</strong>`;
+    $("clear-filters").hidden = !filtersActive();
+  }
+
+  function renderTransactions() {
+    const rows = filteredRows();
+    renderResult(rows);
+    const empty = !rows.length
+      ? `<p class="empty-list">${state.transactions.length ? "Nenhum lançamento neste recorte. Ajuste o período ou os filtros." : "Nenhum lançamento ainda. Use o botão de novo lançamento para começar."}</p>`
+      : groupedList(rows);
+    $("tx-list").innerHTML = empty;
+    const recent = rows.slice(0, 5);
+    $("recent-list").innerHTML = recent.length ? groupedList(recent) : `<p class="empty-list">Nenhum lançamento neste período.</p>`;
+  }
+
+  function budgetMultiplier() {
+    if (state.periodMode === "year") return 12;
+    if (state.periodMode === "quarter") return 3;
+    if (state.periodMode === "custom") {
+      const { start, end } = periodBounds();
+      const a = parseISO(start);
+      const b = parseISO(end);
+      const days = Math.round((Date.UTC(b.year, b.month, b.day) - Date.UTC(a.year, a.month, a.day)) / 86400000) + 1;
+      return Math.max(days / 30, 1 / 30);
+    }
+    return 1;
   }
 
   function renderBudgets() {
-    $("budget-subtitle").textContent = state.annual
-      ? "Limite anual = meta mensal × 12"
-      : "Limites por categoria de despesa";
-    $("budget-list").innerHTML = budgetRows()
-      .map(({ cat, spent, monthly, limit, ratio }) => {
-        const pct = Math.min(ratio * 100, 100);
-        const cls = ratio > 1 ? "is-over" : ratio >= 0.85 ? "is-warn" : "";
-        const label = state.annual ? formatPlainAmount(monthly) : formatPlainAmount(monthly);
+    const factor = budgetMultiplier();
+    $("budget-subtitle").textContent = state.periodMode === "year"
+      ? "O limite do ano é a meta mensal × 12"
+      : state.periodMode === "quarter"
+        ? "O limite do trimestre é a meta mensal × 3"
+        : state.periodMode === "custom"
+          ? "O limite acompanha os dias deste período"
+          : "Limite de cada categoria de despesa";
+    const spentById = new Map();
+    for (const tx of rowsInBounds(periodBounds())) {
+      if (tx.type !== "expense") continue;
+      spentById.set(tx.categoryId, (spentById.get(tx.categoryId) || 0) + tx.amount);
+    }
+    $("budget-list").innerHTML = state.categories
+      .filter((category) => category.type === "expense")
+      .map((category) => {
+        const spent = spentById.get(category.id) || 0;
+        const monthly = Number(state.budgets[category.id] || 0);
+        const limit = monthly * factor;
+        const ratio = limit > 0 ? spent / limit : 0;
+        const cls = ratio > 1 ? "is-over" : ratio >= 0.85 ? "is-warn" : "is-ok";
+        const width = Math.min(ratio * 100, 100);
+        const percent = limit > 0 ? `${Math.round(ratio * 100)}%` : "Sem meta";
+        const status = ratio > 1 ? "Acima da meta" : ratio >= 0.85 ? "Perto do limite" : "Dentro da meta";
         return `
-          <div class="budget-item ${cls}" data-budget="${escapeHtml(cat.id)}">
-            <div class="budget-name">
-              <span class="pill" style="--pill:${escapeHtml(cat.color)}"><i></i>${escapeHtml(cat.name)}</span>
+          <article class="goal ${limit > 0 ? cls : ""}">
+            <div class="goal-head">
+              ${categoryPill(category)}
+              <strong class="goal-pct">${escapeHtml(percent)}</strong>
             </div>
-            <input class="budget-input" data-budget-input="${escapeHtml(cat.id)}" inputmode="decimal" value="${escapeHtml(label)}" aria-label="Meta mensal de ${escapeHtml(cat.name)}" />
-            <div class="budget-track"><div class="budget-fill" style="width:${pct.toFixed(1)}%"></div></div>
-            <div class="budget-meta">
-              <span>${escapeHtml(formatMoney(spent))} de ${escapeHtml(formatMoney(limit || 0))}</span>
-              <span>${limit > 0 ? `${Math.round(ratio * 100)}%` : "Sem meta"}${ratio > 1 ? " · acima" : ""}</span>
+            <div class="goal-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(ratio * 100)}" aria-label="Uso da meta de ${escapeHtml(category.name)}">
+              <span style="width:${width.toFixed(1)}%"></span>
             </div>
-          </div>`;
+            <p class="goal-meta"><span>${escapeHtml(formatMoney(spent))} de ${escapeHtml(formatMoney(limit || 0))}</span><span>${limit > 0 ? status : ""}</span></p>
+            <label class="goal-edit">Meta mensal
+              <input data-budget-input="${escapeHtml(category.id)}" inputmode="decimal" value="${escapeHtml(formatPlainAmount(monthly))}" aria-label="Meta mensal de ${escapeHtml(category.name)}" />
+            </label>
+          </article>`;
       })
       .join("");
+  }
+
+  function renderCategoryManager() {
+    $("category-manage").innerHTML = state.categories.map((category) => {
+      const used = state.transactions.filter((tx) => tx.categoryId === category.id).length;
+      return `
+        <li>
+          ${categoryPill(category)}
+          <span class="muted">${escapeHtml(TYPES[category.type])} · ${used}</span>
+          ${category.builtin ? '<span class="muted">Padrão</span>' : `<button type="button" class="btn btn-ghost" data-del-cat="${escapeHtml(category.id)}">Excluir</button>`}
+        </li>`;
+    }).join("");
   }
 
   function cssVar(name) {
@@ -646,8 +719,9 @@
   function setupCanvas(canvas) {
     const ratio = window.devicePixelRatio || 1;
     const rect = canvas.getBoundingClientRect();
-    const width = Math.max(280, Math.floor(rect.width || canvas.clientWidth || 320));
-    const height = Math.floor(Math.min(176, Math.max(148, width * 0.42)));
+    const width = Math.floor(rect.width || canvas.clientWidth || 0);
+    if (width < 40) return null;
+    const height = Math.floor(Math.min(190, Math.max(150, width * 0.42)));
     canvas.width = Math.floor(width * ratio);
     canvas.height = Math.floor(height * ratio);
     canvas.style.height = `${height}px`;
@@ -658,33 +732,30 @@
 
   function renderDonut() {
     const canvas = $("donut-chart");
-    const { ctx, width, height } = setupCanvas(canvas);
+    const setup = setupCanvas(canvas);
+    const legend = $("donut-legend");
+    if (!setup) return;
+    const { ctx, width, height } = setup;
     ctx.clearRect(0, 0, width, height);
-
-    const expenses = periodTransactions().filter((t) => t.type === "expense");
     const totals = new Map();
-    for (const tx of expenses) {
+    for (const tx of rowsInBounds(periodBounds())) {
+      if (tx.type !== "expense") continue;
       totals.set(tx.categoryId, (totals.get(tx.categoryId) || 0) + tx.amount);
     }
-    const slices = [...totals.entries()]
-      .map(([id, amount]) => ({ cat: categoryById(id), amount }))
-      .sort((a, b) => b.amount - a.amount);
-    const total = slices.reduce((s, x) => s + x.amount, 0);
-
-    const cx = width * 0.34;
-    const cy = height * 0.5;
-    const radius = Math.min(width, height) * 0.38;
-    const inner = radius * 0.74;
-
+    const slices = [...totals.entries()].map(([id, amount]) => ({ category: categoryById(id), amount })).sort((a, b) => b.amount - a.amount);
+    const total = slices.reduce((sum, slice) => sum + slice.amount, 0);
     if (!total) {
       ctx.fillStyle = cssVar("--ink-3");
-      ctx.font = "13px Inter, sans-serif";
+      ctx.font = "600 14px Manrope, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText("Sem despesas neste período", width / 2, height / 2);
-      $("donut-legend").innerHTML = "";
+      legend.innerHTML = `<li class="chart-empty">Quando houver despesas, a divisão aparece aqui com o nome de cada categoria.</li>`;
       return;
     }
-
+    const cx = width * 0.5;
+    const cy = height * 0.48;
+    const radius = Math.min(width, height) * 0.34;
+    const inner = radius * 0.68;
     let angle = -Math.PI / 2;
     for (const slice of slices) {
       const sweep = (slice.amount / total) * Math.PI * 2;
@@ -692,7 +763,7 @@
       ctx.moveTo(cx, cy);
       ctx.arc(cx, cy, radius, angle, angle + sweep);
       ctx.closePath();
-      ctx.fillStyle = slice.cat.color;
+      ctx.fillStyle = slice.category.color;
       ctx.fill();
       angle += sweep;
     }
@@ -701,47 +772,52 @@
     ctx.arc(cx, cy, inner, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalCompositeOperation = "source-over";
-
-    const label = formatMoney(total);
-    const maxLabelWidth = inner * 1.62;
-    let fontSize = 11;
     ctx.fillStyle = cssVar("--ink");
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.font = `600 ${fontSize}px "IBM Plex Mono", monospace`;
-    while (fontSize > 8 && ctx.measureText(label).width > maxLabelWidth) {
-      fontSize -= 0.5;
-      ctx.font = `600 ${fontSize}px "IBM Plex Mono", monospace`;
-    }
-    ctx.fillText(label, cx, cy);
+    ctx.font = '600 12px "IBM Plex Mono", monospace';
+    ctx.fillText(formatMoney(total), cx, cy);
     ctx.textBaseline = "alphabetic";
+    legend.innerHTML = slices.map((slice) => {
+      const pct = (slice.amount / total) * 100;
+      const color = escapeHtml(slice.category.color);
+      return `
+        <li>
+          <div class="break-top">
+            <span class="break-name"><span class="mark" style="background:${color}" aria-hidden="true"></span><span>${escapeHtml(slice.category.name)}</span></span>
+            <span class="break-amt">${escapeHtml(formatMoney(slice.amount))} · ${pct.toFixed(0)}%</span>
+          </div>
+          <div class="break-track"><span style="width:${pct.toFixed(1)}%;background:${color}"></span></div>
+        </li>`;
+    }).join("");
+  }
 
-    $("donut-legend").innerHTML = slices
-      .map((slice) => {
-        const pct = (slice.amount / total) * 100;
-        return `
-          <li>
-            <i class="swatch" style="background:${escapeHtml(slice.cat.color)}"></i>
-            <span class="name">${escapeHtml(slice.cat.name)}</span>
-            <span class="amt">${escapeHtml(formatMoney(slice.amount))} · ${pct.toFixed(0)}%</span>
-            <div class="bar"><span style="width:${pct.toFixed(1)}%;background:${escapeHtml(slice.cat.color)}"></span></div>
-          </li>`;
-      })
-      .join("");
+  function monthActive(index) {
+    if (state.periodMode === "year") return true;
+    if (state.periodMode === "quarter") return Math.floor(index / 3) === Math.floor(state.month / 3);
+    if (state.periodMode === "custom") {
+      const start = isoDate(state.year, index, 1);
+      const end = monthBounds(state.year, index).end;
+      return end >= state.rangeStart && start <= state.rangeEnd;
+    }
+    return index === state.month;
   }
 
   function renderCashflow() {
     $("cashflow-subtitle").textContent = `Receitas e despesas em ${state.year}`;
     const canvas = $("cashflow-chart");
-    const { ctx, width, height } = setupCanvas(canvas);
+    const setup = setupCanvas(canvas);
+    if (!setup) return;
+    const { ctx, width, height } = setup;
     ctx.clearRect(0, 0, width, height);
-
     const series = MONTHS.map((_, month) => {
-      const rows = state.transactions.filter((t) => inPeriod(t, state.year, month, false));
-      const sum = summarize(rows);
-      return { income: sum.income, expense: sum.expense };
+      const rows = state.transactions.filter((tx) => {
+        const date = parseISO(tx.date);
+        return date.year === state.year && date.month === month;
+      });
+      return summarize(rows);
     });
-    const max = Math.max(1, ...series.flatMap((s) => [s.income, s.expense]));
+    const max = Math.max(1, ...series.flatMap((item) => [item.income, item.expense]));
     const padL = 8;
     const padR = 8;
     const padT = 12;
@@ -750,74 +826,56 @@
     const plotH = height - padT - padB;
     const groupW = plotW / 12;
     const barW = Math.max(4, groupW * 0.28);
-
     ctx.strokeStyle = cssVar("--line");
     ctx.beginPath();
     ctx.moveTo(padL, padT + plotH);
     ctx.lineTo(width - padR, padT + plotH);
     ctx.stroke();
-
     series.forEach((item, index) => {
       const x = padL + index * groupW + groupW / 2;
-      const incomeH = (item.income / max) * plotH;
-      const expenseH = (item.expense / max) * plotH;
-      const active = !state.annual && state.month === index;
+      const active = monthActive(index);
+      ctx.globalAlpha = active ? 1 : 0.35;
       ctx.fillStyle = cssVar("--income");
-      ctx.globalAlpha = active || state.annual ? 1 : 0.45;
-      ctx.fillRect(x - barW - 1, padT + plotH - incomeH, barW, incomeH);
+      ctx.fillRect(x - barW - 1, padT + plotH - (item.income / max) * plotH, barW, (item.income / max) * plotH);
       ctx.fillStyle = cssVar("--expense");
-      ctx.fillRect(x + 1, padT + plotH - expenseH, barW, expenseH);
+      ctx.fillRect(x + 1, padT + plotH - (item.expense / max) * plotH, barW, (item.expense / max) * plotH);
       ctx.globalAlpha = 1;
       ctx.fillStyle = active ? cssVar("--ink") : cssVar("--ink-3");
-      ctx.font = "10px Inter, sans-serif";
+      ctx.font = "700 10px Manrope, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(MONTHS[index], x, height - 10);
+      ctx.fillText(MONTHS[index], x, height - 8);
     });
   }
 
   function renderCharts() {
+    if ($("view-overview").hidden) return;
     renderDonut();
     renderCashflow();
   }
 
-  function renderCurrency() {
-    document.querySelectorAll(".currency-btn").forEach((btn) => {
-      const active = btn.dataset.currency === state.currency;
-      btn.classList.toggle("is-active", active);
-      btn.setAttribute("aria-pressed", String(active));
-    });
-  }
-
-  function renderQuickAdd() {
-    fillCategorySelect($("qa-category"), $("qa-type").value, $("qa-category").value);
-    if (!$("qa-date").value) $("qa-date").value = defaultDateForPeriod();
+  function renderEmpty() {
+    $("empty-banner").hidden = state.transactions.length > 0;
   }
 
   function renderAll() {
     renderCurrency();
-    renderMonths();
+    renderPeriod();
     renderKpis();
     renderFilters();
-    renderQuickAdd();
-    renderTable();
+    renderTransactions();
     renderBudgets();
+    renderCategoryManager();
+    renderEmpty();
     renderCharts();
-    renderEmptyBanner();
   }
 
   function toast(message, { undo = false } = {}) {
-    const stack = $("toast-stack");
     const el = document.createElement("div");
     el.className = "toast";
     el.innerHTML = `<span>${escapeHtml(message)}</span>${undo ? '<button type="button" data-undo>Desfazer</button>' : ""}`;
-    stack.appendChild(el);
+    $("toast-stack").appendChild(el);
     const close = () => el.remove();
-    if (undo) {
-      el.querySelector("[data-undo]").addEventListener("click", () => {
-        restoreUndo();
-        close();
-      });
-    }
+    if (undo) el.querySelector("[data-undo]").addEventListener("click", () => { restoreUndo(); close(); });
     window.setTimeout(close, undo ? 7000 : 3200);
   }
 
@@ -831,41 +889,69 @@
   }
 
   function findTx(id) {
-    return state.transactions.find((t) => t.id === id);
+    return state.transactions.find((tx) => tx.id === id);
+  }
+
+  function deleteTx(id) {
+    const index = state.transactions.findIndex((tx) => tx.id === id);
+    if (index < 0) return;
+    undoPayload = { tx: state.transactions[index], index };
+    state.transactions.splice(index, 1);
+    persist();
+    renderAll();
+    toast("Lançamento excluído", { undo: true });
+    window.clearTimeout(undoTimer);
+    undoTimer = window.setTimeout(() => { undoPayload = null; }, 7000);
+  }
+
+  function ensureDateVisible(iso) {
+    const bounds = periodBounds();
+    if (iso >= bounds.start && iso <= bounds.end) return;
+    const date = parseISO(iso);
+    state.periodMode = "month";
+    state.year = date.year;
+    state.month = date.month;
   }
 
   function openEntry(tx) {
     editingId = tx ? tx.id : null;
     $("entry-title").textContent = tx ? "Editar lançamento" : "Novo lançamento";
-    const type = tx ? tx.type : $("qa-type").value || "expense";
-    $("entry-type").value = type;
-    fillCategorySelect($("entry-category"), type, tx ? tx.categoryId : undefined);
-    $("entry-date").value = tx ? tx.date : defaultDateForPeriod();
+    $("entry-type").value = tx ? tx.type : "expense";
+    syncEntryType();
+    fillCategorySelect($("entry-category"), $("entry-type").value, tx ? tx.categoryId : undefined);
+    $("entry-date").value = tx ? tx.date : todayISO();
+    syncDateLabel("entry-date", "entry-date-label");
     $("entry-desc").value = tx ? tx.description : "";
     $("entry-amount").value = tx ? formatPlainAmount(tx.amount) : "";
     $("entry-method").value = tx ? tx.method : "Pix";
     $("entry-status").value = tx ? tx.status : "paid";
-    $("entry-recurring").checked = tx ? tx.recurring : false;
+    $("entry-recurring").checked = Boolean(tx && tx.recurring);
     $("entry-notes").value = tx ? tx.notes : "";
-    $("entry-dialog").showModal();
-    $("entry-desc").focus();
+    const detailed = Boolean(tx && (tx.notes || tx.recurring || tx.status === "pending" || tx.method !== "Pix"));
+    $("entry-more").open = detailed;
+    $("duplicate-entry").hidden = !tx;
+    $("delete-entry").hidden = !tx;
+    if (!$("entry-dialog").open) $("entry-dialog").showModal();
+    $("entry-amount").focus();
   }
 
   function closeEntry() {
-    $("entry-dialog").close();
+    if ($("entry-dialog").open) $("entry-dialog").close();
     editingId = null;
   }
 
   function saveEntry(event) {
     event.preventDefault();
     const amountDisplay = parseAmount($("entry-amount").value);
-    if (!Number.isFinite(amountDisplay) || amountDisplay <= 0) {
-      toast("Informe um valor válido");
+    const description = $("entry-desc").value.trim();
+    const date = $("entry-date").value;
+    if (!description || !date || !Number.isFinite(amountDisplay) || amountDisplay <= 0) {
+      toast("Informe valor, descrição e data");
       return;
     }
     const payload = {
-      date: $("entry-date").value,
-      description: $("entry-desc").value.trim(),
+      date,
+      description,
       categoryId: $("entry-category").value,
       type: $("entry-type").value,
       amount: toStoredAmount(amountDisplay),
@@ -874,129 +960,111 @@
       recurring: $("entry-recurring").checked,
       notes: $("entry-notes").value.trim(),
     };
-    if (!payload.description || !payload.date) {
-      toast("Preencha descrição e data");
-      return;
-    }
     if (editingId) {
       const tx = findTx(editingId);
-      Object.assign(tx, payload);
+      if (tx) Object.assign(tx, payload);
       toast("Lançamento atualizado");
     } else {
       state.transactions.push({ id: uid(), ...payload });
       toast("Lançamento adicionado");
     }
+    ensureDateVisible(date);
     persist();
     closeEntry();
     renderAll();
   }
 
-  function startCellEdit(td) {
-    if (cellEdit) commitCellEdit(true);
-    const tr = td.closest("tr");
-    const tx = findTx(tr?.dataset.id);
-    if (!tx) return;
-    const field = td.dataset.field;
-    cellEdit = { id: tx.id, field, td, original: td.innerHTML };
-
-    let input;
-    if (field === "categoryId") {
-      input = document.createElement("select");
-      input.className = "cell-input";
-      for (const cat of categoriesForType(tx.type)) {
-        const opt = document.createElement("option");
-        opt.value = cat.id;
-        opt.textContent = cat.name;
-        input.appendChild(opt);
+  function shiftPeriod(delta) {
+    if (state.periodMode === "year") state.year += delta;
+    else if (state.periodMode === "quarter") {
+      const moved = new Date(state.year, Math.floor(state.month / 3) * 3 + delta * 3, 1);
+      state.year = moved.getFullYear();
+      state.month = moved.getMonth();
+    } else if (state.periodMode === "custom") {
+      const { start, end } = periodBounds();
+      const a = parseISO(start);
+      const b = parseISO(end);
+      const days = Math.round((Date.UTC(b.year, b.month, b.day) - Date.UTC(a.year, a.month, a.day)) / 86400000) + 1;
+      if (delta > 0) {
+        state.rangeStart = addDays(end, 1);
+        state.rangeEnd = addDays(state.rangeStart, days - 1);
+      } else {
+        state.rangeEnd = addDays(start, -1);
+        state.rangeStart = addDays(state.rangeEnd, -(days - 1));
       }
-      input.value = tx.categoryId;
-    } else if (field === "method") {
-      input = document.createElement("select");
-      input.className = "cell-input";
-      for (const method of METHODS) {
-        const opt = document.createElement("option");
-        opt.value = method;
-        opt.textContent = method;
-        input.appendChild(opt);
-      }
-      input.value = tx.method;
-    } else if (field === "date") {
-      input = document.createElement("input");
-      input.type = "date";
-      input.className = "cell-input";
-      input.value = tx.date;
-    } else if (field === "amount") {
-      input = document.createElement("input");
-      input.type = "text";
-      input.inputMode = "decimal";
-      input.className = "cell-input";
-      input.value = formatPlainAmount(tx.amount);
+      const anchor = parseISO(state.rangeStart);
+      state.year = anchor.year;
+      state.month = anchor.month;
     } else {
-      input = document.createElement("input");
-      input.type = "text";
-      input.className = "cell-input";
-      input.value = field === "notes" ? tx.notes : tx.description;
+      const moved = new Date(state.year, state.month + delta, 1);
+      state.year = moved.getFullYear();
+      state.month = moved.getMonth();
+      state.periodMode = "month";
     }
-
-    td.textContent = "";
-    td.appendChild(input);
-    input.focus();
-    if (input.select) input.select();
-
-    input.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") {
-        event.preventDefault();
-        commitCellEdit(true);
-      } else if (event.key === "Escape") {
-        event.preventDefault();
-        commitCellEdit(false);
-      }
-    });
-    input.addEventListener("blur", () => commitCellEdit(true));
-    if (input.tagName === "SELECT") {
-      input.addEventListener("change", () => commitCellEdit(true));
-    }
-  }
-
-  function commitCellEdit(save) {
-    if (!cellEdit) return;
-    const { id, field, td } = cellEdit;
-    const input = td.querySelector("input, select");
-    const tx = findTx(id);
-    cellEdit = null;
-    if (!save || !tx || !input) {
-      renderTable();
-      return;
-    }
-    if (field === "amount") {
-      const parsed = parseAmount(input.value);
-      if (!Number.isFinite(parsed) || parsed <= 0) {
-        toast("Valor inválido");
-        renderTable();
-        return;
-      }
-      tx.amount = toStoredAmount(parsed);
-    } else if (field === "description") {
-      const value = input.value.trim();
-      if (!value) {
-        toast("A descrição não pode ficar vazia");
-        renderTable();
-        return;
-      }
-      tx.description = value.slice(0, 80);
-    } else if (field === "notes") {
-      tx.notes = input.value.trim().slice(0, 240);
-    } else if (field === "date") {
-      if (!input.value) {
-        renderTable();
-        return;
-      }
-      tx.date = input.value;
-    } else if (field === "categoryId" || field === "method") {
-      tx[field] = input.value;
-    }
+    closePicker();
     persist();
     renderAll();
+  }
+
+  function setQuick(kind) {
+    const now = new Date();
+    if (kind === "this" || kind === "last") {
+      const date = kind === "this" ? now : new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      state.periodMode = "month";
+      state.year = date.getFullYear();
+      state.month = date.getMonth();
+    } else if (kind === "quarter") {
+      state.periodMode = "quarter";
+      state.year = now.getFullYear();
+      state.month = Math.floor(now.getMonth() / 3) * 3;
+    } else if (kind === "year") {
+      state.periodMode = "year";
+      state.year = now.getFullYear();
+    } else if (kind === "custom") {
+      if (state.periodMode !== "custom" || !state.rangeStart || !state.rangeEnd) {
+        const bounds = periodBounds();
+        state.rangeStart = bounds.start;
+        state.rangeEnd = bounds.end;
+      }
+      state.periodMode = "custom";
+    }
+    closePicker();
+    persist();
+    renderAll();
+  }
+
+  function commitCustomRange(event) {
+    let start = $("range-start").value;
+    let end = $("range-end").value;
+    if (!start || !end) return;
+    if (end < start) {
+      if (event?.target?.id === "range-end") start = end;
+      else end = start;
+    }
+    state.rangeStart = start;
+    state.rangeEnd = end;
+    state.periodMode = "custom";
+    const anchor = parseISO(start);
+    state.year = anchor.year;
+    state.month = anchor.month;
+    persist();
+    renderAll();
+  }
+
+  function setCurrency(code) {
+    if (!RATES[code] || code === state.currency) return;
+    state.currency = code;
+    persist();
+    renderAll();
+  }
+
+  function clearFilters() {
+    state.search = "";
+    state.typeFilter = "all";
+    state.statusFilter = "all";
+    state.categoryFilter = "all";
+    renderFilters();
+    renderTransactions();
   }
 
   function exportCsv() {
@@ -1004,14 +1072,12 @@
     const lines = [header.join(";")];
     const rows = [...state.transactions].sort((a, b) => a.date.localeCompare(b.date));
     for (const tx of rows) {
-      const cat = categoryById(tx.categoryId);
-      const amount = formatPlainAmount(tx.amount).replace(/\s/g, "");
       const cells = [
         tx.date.split("-").reverse().join("/"),
         tx.description,
         TYPES[tx.type],
-        cat?.name || "",
-        amount,
+        categoryById(tx.categoryId)?.name || "",
+        formatPlainAmount(tx.amount).replace(/\s/g, ""),
         state.currency,
         tx.method,
         tx.status === "paid" ? "Pago" : "Pendente",
@@ -1020,8 +1086,7 @@
       ].map((cell) => `"${String(cell).replace(/"/g, '""')}"`);
       lines.push(cells.join(";"));
     }
-    const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
-    downloadBlob(blob, `financas-${state.year}.csv`);
+    downloadBlob(new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" }), `financas-${state.year}.csv`);
     toast("CSV exportado");
   }
 
@@ -1033,190 +1098,144 @@
       categories: state.categories,
       budgets: state.budgets,
       transactions: state.transactions,
+      preferences: ledgerPayload().preferences,
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    downloadBlob(blob, `financas-backup-${state.year}.json`);
+    downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }), `financas-backup-${state.year}.json`);
     toast("Backup JSON exportado");
   }
 
   function downloadBlob(blob, filename) {
     const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
     URL.revokeObjectURL(url);
   }
 
-  function renderCategoryManager() {
-    $("category-manage").innerHTML = state.categories
-      .map((cat) => {
-        const used = state.transactions.filter((t) => t.categoryId === cat.id).length;
-        return `
-          <li>
-            <span class="pill" style="--pill:${escapeHtml(cat.color)}"><i></i>${escapeHtml(cat.name)}</span>
-            <span class="muted">${escapeHtml(TYPES[cat.type])} · ${used}</span>
-            ${
-              cat.builtin
-                ? '<span class="muted">Padrão</span>'
-                : `<button type="button" class="btn btn-ghost" data-del-cat="${escapeHtml(cat.id)}">Excluir</button>`
-            }
-          </li>`;
-      })
-      .join("");
+  function handleListClick(event) {
+    const button = event.target.closest("[data-action]");
+    const article = event.target.closest("article[data-id]");
+    if (!button || !article) return;
+    const tx = findTx(article.dataset.id);
+    if (!tx) return;
+    if (button.dataset.action === "edit") openEntry(tx);
+    if (button.dataset.action === "delete") deleteTx(tx.id);
   }
 
-  function applyTheme(theme) {
-    const next = theme === "dark" ? "dark" : "light";
-    document.documentElement.setAttribute("data-theme", next);
-    localStorage.setItem(THEME_KEY, next);
+  function closeMenu() {
+    $("data-menu").hidden = true;
+    $("data-menu-btn").setAttribute("aria-expanded", "false");
   }
 
   function bindEvents() {
-    $("theme-toggle").addEventListener("click", () => {
-      const current = document.documentElement.getAttribute("data-theme");
-      applyTheme(current === "dark" ? "light" : "dark");
-      persist();
-      renderCharts();
+    $("theme-toggle").addEventListener("click", toggleTheme);
+    $("auth-theme-toggle").addEventListener("click", toggleTheme);
+    document.querySelectorAll(".currency-btn").forEach((button) => {
+      button.addEventListener("click", () => setCurrency(button.dataset.currency));
     });
-
-    document.querySelectorAll(".currency-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.currency = btn.dataset.currency;
-        persist();
-        renderAll();
-      });
+    $("currency-select").addEventListener("change", (event) => setCurrency(event.target.value));
+    $("period-prev").addEventListener("click", () => shiftPeriod(-1));
+    $("period-next").addEventListener("click", () => shiftPeriod(1));
+    $("period-label").addEventListener("click", (event) => {
+      event.stopPropagation();
+      togglePicker();
     });
-
-    $("year-prev").addEventListener("click", () => {
-      state.year -= 1;
-      persist();
-      renderAll();
+    $("picker-year-prev").addEventListener("click", (event) => {
+      event.stopPropagation();
+      pickerYear -= 1;
+      renderPicker();
     });
-    $("year-next").addEventListener("click", () => {
-      state.year += 1;
-      persist();
-      renderAll();
+    $("picker-year-next").addEventListener("click", (event) => {
+      event.stopPropagation();
+      pickerYear += 1;
+      renderPicker();
     });
-
-    $("month-nav").addEventListener("click", (event) => {
-      const btn = event.target.closest("[data-month]");
-      if (!btn) return;
-      if (btn.dataset.month === "annual") state.annual = true;
-      else {
-        state.annual = false;
-        state.month = Number(btn.dataset.month);
-      }
-      $("qa-date").value = defaultDateForPeriod();
+    $("picker-months").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-pick-month]");
+      if (!button) return;
+      state.periodMode = "month";
+      state.year = pickerYear;
+      state.month = Number(button.dataset.pickMonth);
+      closePicker();
       persist();
       renderAll();
     });
-
+    $("jump-today").addEventListener("click", () => setQuick("this"));
+    document.querySelectorAll("[data-quick]").forEach((button) => {
+      button.addEventListener("click", () => setQuick(button.dataset.quick));
+    });
+    $("range-start").addEventListener("change", commitCustomRange);
+    $("range-end").addEventListener("change", commitCustomRange);
+    document.querySelectorAll("[data-view-tab]").forEach((button) => {
+      button.addEventListener("click", () => setView(button.dataset.viewTab));
+    });
     $("search-input").addEventListener("input", (event) => {
       state.search = event.target.value;
-      renderTable();
+      $("search-clear").hidden = !state.search;
+      renderTransactions();
     });
-
-    $("filter-row").addEventListener("click", (event) => {
-      const chip = event.target.closest("[data-filter]");
-      if (!chip) return;
-      if (chip.dataset.filter === "type") state.typeFilter = chip.dataset.value;
-      if (chip.dataset.filter === "status") state.statusFilter = chip.dataset.value;
-      if (chip.dataset.filter === "category") state.categoryFilter = chip.dataset.value;
+    $("search-clear").addEventListener("click", () => {
+      state.search = "";
       renderFilters();
-      renderTable();
+      renderTransactions();
+      $("search-input").focus();
     });
-
-    document.querySelector(".sheet thead").addEventListener("click", (event) => {
-      const btn = event.target.closest("[data-sort]");
-      if (!btn) return;
-      if (state.sortKey === btn.dataset.sort) state.sortDir = state.sortDir === "asc" ? "desc" : "asc";
-      else {
-        state.sortKey = btn.dataset.sort;
-        state.sortDir = btn.dataset.sort === "amount" || btn.dataset.sort === "date" ? "desc" : "asc";
-      }
-      renderTable();
-    });
-
-    $("qa-type").addEventListener("change", () => {
-      fillCategorySelect($("qa-category"), $("qa-type").value);
-    });
-
-    $("quick-add").addEventListener("submit", (event) => {
-      event.preventDefault();
-      const amountDisplay = parseAmount($("qa-amount").value);
-      const description = $("qa-desc").value.trim();
-      if (!description || !Number.isFinite(amountDisplay) || amountDisplay <= 0) {
-        toast("Informe descrição e valor");
-        return;
-      }
-      const type = $("qa-type").value;
-      state.transactions.push({
-        id: uid(),
-        date: $("qa-date").value || defaultDateForPeriod(),
-        description,
-        categoryId: $("qa-category").value,
-        type,
-        amount: toStoredAmount(amountDisplay),
-        method: "Pix",
-        status: "paid",
-        recurring: false,
-        notes: "",
+    document.querySelectorAll("[data-type-filter]").forEach((button) => {
+      button.addEventListener("click", () => {
+        state.typeFilter = button.dataset.typeFilter;
+        renderFilters();
+        renderTransactions();
       });
-      $("qa-desc").value = "";
-      $("qa-amount").value = "";
-      persist();
-      renderAll();
-      toast("Lançamento adicionado");
     });
-
-    $("sheet-body").addEventListener("click", (event) => {
-      const actionBtn = event.target.closest("[data-action]");
-      const tr = event.target.closest("tr[data-id]");
-      if (!tr) return;
-      const tx = findTx(tr.dataset.id);
+    document.querySelectorAll("[data-status-filter]").forEach((button) => {
+      button.addEventListener("click", () => {
+        state.statusFilter = button.dataset.statusFilter;
+        renderFilters();
+        renderTransactions();
+      });
+    });
+    $("category-filter").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-category]");
+      if (!button) return;
+      state.categoryFilter = button.dataset.category;
+      renderFilters();
+      renderTransactions();
+    });
+    $("clear-filters").addEventListener("click", clearFilters);
+    $("tx-list").addEventListener("click", handleListClick);
+    $("recent-list").addEventListener("click", handleListClick);
+    $("open-entry").addEventListener("click", () => openEntry(null));
+    $("fab-add").addEventListener("click", () => openEntry(null));
+    $("close-entry").addEventListener("click", closeEntry);
+    $("cancel-entry").addEventListener("click", closeEntry);
+    $("entry-form").addEventListener("submit", saveEntry);
+    document.querySelectorAll("[data-entry-type]").forEach((button) => {
+      button.addEventListener("click", () => {
+        $("entry-type").value = button.dataset.entryType;
+        syncEntryType();
+        fillCategorySelect($("entry-category"), button.dataset.entryType);
+      });
+    });
+    $("entry-date").addEventListener("change", () => syncDateLabel("entry-date", "entry-date-label"));
+    $("duplicate-entry").addEventListener("click", () => {
+      const tx = findTx(editingId);
       if (!tx) return;
-
-      if (actionBtn) {
-        const action = actionBtn.dataset.action;
-        if (action === "toggle-status") {
-          tx.status = tx.status === "paid" ? "pending" : "paid";
-          persist();
-          renderAll();
-        } else if (action === "toggle-recurring") {
-          tx.recurring = !tx.recurring;
-          persist();
-          renderTable();
-        } else if (action === "edit") {
-          openEntry(tx);
-        } else if (action === "duplicate") {
-          const copy = { ...tx, id: uid(), description: `${tx.description} (cópia)` };
-          const index = state.transactions.findIndex((t) => t.id === tx.id);
-          state.transactions.splice(index + 1, 0, copy);
-          persist();
-          renderAll();
-          toast("Lançamento duplicado");
-        } else if (action === "delete") {
-          const index = state.transactions.findIndex((t) => t.id === tx.id);
-          undoPayload = { tx, index };
-          state.transactions.splice(index, 1);
-          persist();
-          renderAll();
-          toast("Lançamento excluído", { undo: true });
-          window.clearTimeout(undoTimer);
-          undoTimer = window.setTimeout(() => {
-            undoPayload = null;
-          }, 7000);
-        }
-        return;
-      }
-
-      const td = event.target.closest("td.editable");
-      if (td) startCellEdit(td);
+      const copy = { ...tx, id: uid(), description: `${tx.description} (cópia)`.slice(0, 80) };
+      state.transactions.push(copy);
+      ensureDateVisible(copy.date);
+      persist();
+      closeEntry();
+      renderAll();
+      toast("Lançamento duplicado");
     });
-
+    $("delete-entry").addEventListener("click", () => {
+      const id = editingId;
+      closeEntry();
+      deleteTx(id);
+    });
     $("budget-list").addEventListener("change", (event) => {
       const input = event.target.closest("[data-budget-input]");
       if (!input) return;
@@ -1230,27 +1249,12 @@
       persist();
       renderBudgets();
     });
-
-    $("open-entry").addEventListener("click", () => openEntry(null));
-    $("close-entry").addEventListener("click", closeEntry);
-    $("cancel-entry").addEventListener("click", closeEntry);
-    $("entry-form").addEventListener("submit", saveEntry);
-    $("entry-type").addEventListener("change", () => {
-      fillCategorySelect($("entry-category"), $("entry-type").value);
-    });
-
-    $("manage-categories").addEventListener("click", () => {
-      renderCategoryManager();
-      $("category-dialog").showModal();
-    });
-    $("close-categories").addEventListener("click", () => $("category-dialog").close());
     $("category-form").addEventListener("submit", (event) => {
       event.preventDefault();
       const name = $("cat-name").value.trim();
       if (!name) return;
-      const id = `custom_${Date.now().toString(36)}`;
       state.categories.push({
-        id,
+        id: `custom_${Date.now().toString(36)}`,
         name: name.slice(0, 28),
         type: $("cat-type").value,
         color: $("cat-color").value,
@@ -1258,49 +1262,41 @@
       });
       $("cat-name").value = "";
       persist();
-      renderCategoryManager();
       renderAll();
       toast("Categoria criada");
     });
     $("category-manage").addEventListener("click", (event) => {
-      const btn = event.target.closest("[data-del-cat]");
-      if (!btn) return;
-      const id = btn.dataset.delCat;
-      const used = state.transactions.some((t) => t.categoryId === id);
-      if (used) {
+      const button = event.target.closest("[data-del-cat]");
+      if (!button) return;
+      if (state.transactions.some((tx) => tx.categoryId === button.dataset.delCat)) {
         toast("Remova ou recategorize os lançamentos antes de excluir");
         return;
       }
-      state.categories = state.categories.filter((c) => c.id !== id);
-      delete state.budgets[id];
+      state.categories = state.categories.filter((category) => category.id !== button.dataset.delCat);
+      delete state.budgets[button.dataset.delCat];
+      if (state.categoryFilter === button.dataset.delCat) state.categoryFilter = "all";
       persist();
-      renderCategoryManager();
       renderAll();
     });
-
-    $("data-menu-btn").addEventListener("click", () => {
-      const menu = $("data-menu");
-      const open = menu.hidden;
-      menu.hidden = !open;
+    $("data-menu-btn").addEventListener("click", (event) => {
+      event.stopPropagation();
+      const open = $("data-menu").hidden;
+      $("data-menu").hidden = !open;
       $("data-menu-btn").setAttribute("aria-expanded", String(open));
     });
     document.addEventListener("click", (event) => {
-      if (!event.target.closest(".menu-wrap")) {
-        $("data-menu").hidden = true;
-        $("data-menu-btn").setAttribute("aria-expanded", "false");
-      }
+      if (!event.target.closest(".period-anchor")) closePicker();
+      if (!event.target.closest(".menu-wrap")) closeMenu();
     });
     $("data-menu").addEventListener("click", (event) => {
-      const btn = event.target.closest("[data-action]");
-      if (!btn) return;
-      $("data-menu").hidden = true;
-      const action = btn.dataset.action;
+      const button = event.target.closest("[data-action]");
+      if (!button) return;
+      closeMenu();
+      const action = button.dataset.action;
       if (action === "export-csv") exportCsv();
       if (action === "export-json") exportJson();
       if (action === "import-json") $("import-file").click();
-      if (action === "restore-sample") {
-        loadSample();
-      }
+      if (action === "restore-sample") loadSample();
       if (action === "clear-data") {
         if (!window.confirm("Limpar todos os lançamentos? Esta ação pode ser desfeita só com um backup.")) return;
         state.transactions = [];
@@ -1314,75 +1310,56 @@
       event.target.value = "";
       if (!file) return;
       try {
-        const text = await file.text();
-        applyImported(JSON.parse(text));
+        applyImported(JSON.parse(await file.text()));
         renderAll();
         toast("Backup importado");
-      } catch (err) {
+      } catch (error) {
         toast("Não foi possível importar este JSON");
       }
     });
-
+    $("load-sample").addEventListener("click", () => loadSample());
     document.addEventListener("keydown", (event) => {
       const tag = event.target.tagName;
       const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || event.target.isContentEditable;
-      if (event.key === "Escape") {
-        if ($("entry-dialog").open) closeEntry();
-        if ($("category-dialog").open) $("category-dialog").close();
-      }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && undoPayload) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && undoPayload && !typing) {
         event.preventDefault();
         restoreUndo();
         return;
       }
-      if (typing || $("app-shell").hidden) return;
+      if (event.key === "Escape") {
+        closePicker();
+        closeMenu();
+        if ($("entry-dialog").open) closeEntry();
+      }
+      if (typing || $("app-shell").hidden || $("entry-dialog").open) return;
       if (event.key === "/") {
         event.preventDefault();
+        setView("entries");
         $("search-input").focus();
       } else if (event.key.toLowerCase() === "n") {
         event.preventDefault();
         openEntry(null);
       } else if (event.key.toLowerCase() === "t") {
-        $("theme-toggle").click();
+        toggleTheme();
       } else if (event.key === "ArrowLeft") {
-        if (state.annual) {
-          state.annual = false;
-          state.month = 11;
-        } else if (state.month === 0) {
-          state.month = 11;
-          state.year -= 1;
-        } else state.month -= 1;
-        persist();
-        renderAll();
+        shiftPeriod(-1);
       } else if (event.key === "ArrowRight") {
-        if (state.annual) {
-          state.annual = false;
-          state.month = 0;
-          state.year += 1;
-        } else if (state.month === 11) {
-          state.annual = true;
-        } else state.month += 1;
-        persist();
-        renderAll();
+        shiftPeriod(1);
       }
     });
-
     window.addEventListener("resize", () => {
-      window.clearTimeout(renderCharts._t);
-      renderCharts._t = window.setTimeout(renderCharts, 120);
+      window.clearTimeout(renderCharts._timer);
+      renderCharts._timer = window.setTimeout(renderCharts, 120);
     });
   }
 
   async function loadSample() {
-    if (state.transactions.length && !window.confirm("Carregar os dados de exemplo? Os lançamentos atuais serão substituídos.")) {
-      return;
-    }
+    if (state.transactions.length && !window.confirm("Carregar os dados de exemplo? Os lançamentos atuais serão substituídos.")) return;
     try {
       setSync("saving");
       const data = await api("/api/sample", { method: "POST" });
       applyLedger(data.ledger);
       setSync("saved");
-      $("qa-date").value = defaultDateForPeriod();
       renderAll();
       toast("Exemplo carregado");
     } catch (error) {
@@ -1390,9 +1367,6 @@
       toast("Não foi possível carregar o exemplo");
     }
   }
-
-  let authMode = "login";
-  let eventsBound = false;
 
   function showAuth(message) {
     ledgerReady = false;
@@ -1423,6 +1397,12 @@
     $("auth-error").hidden = true;
   }
 
+  function renderIdentity(me) {
+    $("identity-name").textContent = me.name || "Conta";
+    $("identity-email").textContent = me.email || "";
+    $("identity-badge").hidden = false;
+  }
+
   async function enterApp(me) {
     renderIdentity(me);
     const stored = await api("/api/ledger");
@@ -1430,21 +1410,17 @@
     ledgerReady = true;
     setSync("saved");
     showApp();
-    $("qa-date").value = defaultDateForPeriod();
+    setView("overview");
     renderAll();
   }
 
   function bindAuth() {
     $("tab-login").addEventListener("click", () => setAuthMode("login"));
     $("tab-register").addEventListener("click", () => setAuthMode("register"));
-    $("auth-theme-toggle").addEventListener("click", () => $("theme-toggle").click());
     $("auth-form").addEventListener("submit", async (event) => {
       event.preventDefault();
       $("auth-error").hidden = true;
-      const payload = {
-        email: $("auth-email").value.trim(),
-        password: $("auth-password").value,
-      };
+      const payload = { email: $("auth-email").value.trim(), password: $("auth-password").value };
       if (authMode === "register") payload.name = $("auth-name").value.trim();
       try {
         const me = await api(authMode === "register" ? "/api/auth/register" : "/api/auth/login", {
@@ -1470,6 +1446,10 @@
       state.transactions = [];
       state.categories = BUILTIN_CATEGORIES.map((category) => ({ ...category }));
       state.budgets = { ...DEFAULT_BUDGETS };
+      state.search = "";
+      state.typeFilter = "all";
+      state.statusFilter = "all";
+      state.categoryFilter = "all";
       $("identity-badge").hidden = true;
       $("auth-name").value = "";
       $("auth-email").value = "";
@@ -1485,7 +1465,6 @@
     if (!eventsBound) {
       bindEvents();
       bindAuth();
-      $("load-sample").addEventListener("click", () => loadSample());
       eventsBound = true;
     }
     try {

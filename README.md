@@ -36,7 +36,7 @@ Os valores são gravados em reais (BRL). A troca de moeda só altera a exibiçã
 
 Rotas de acesso: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout` e `GET /api/me`.
 
-O cabeçalho mostra o nome, o e-mail e o estado **Salvo**, **Salvando…** ou **Erro ao salvar**.
+O cabeçalho mostra o nome, o e-mail e o estado **Salvo**, **Salvando…** ou **Erro ao salvar**. No celular o e-mail fica oculto para a barra caber em uma linha; o estado continua ao lado do nome.
 
 ## Armazenamento
 
@@ -78,34 +78,42 @@ BLOB_READ_WRITE_TOKEN="seu-token" SESSION_SECRET="uma-chave-longa" npm start
 
 Não use um Blob store público: os arquivos de usuário precisam permanecer privados e só o servidor, depois de validar a sessão, pode lê-los.
 
+## Interface
+
+O app tem três seções. No computador elas ficam em abas no topo; no celular, numa barra inferior, com o botão **+** para um novo lançamento.
+
+- **Visão geral:** saldo do período, receitas, despesas e economia, mais os gráficos e os lançamentos recentes.
+- **Lançamentos:** busca, filtros e a lista agrupada por data.
+- **Metas:** limite mensal de cada categoria de despesa e as categorias personalizadas.
+
+O período fica no topo da área de trabalho: setas para o período anterior e o próximo, o nome do mês (por exemplo **Dezembro 2026**) e os atalhos **Este mês**, **Mês passado**, **Trimestre**, **Ano** e **Personalizado**. Tocar no nome abre o calendário de meses. Em **Personalizado** aparecem as datas inicial e final, no formato `DD/MM/AAAA`.
+
+A busca ocupa a largura da lista. Os filtros de tipo são **Todos**, **Receitas**, **Despesas** e **Investimentos**. O status é **Todos**, **Pagos** e **Pendentes**. As categorias aparecem como chips com o nome e um quadrado de cor. Com algum filtro ativo, a barra mostra a quantidade, o subtotal e **Limpar filtros**.
+
+Cada lançamento mostra a categoria pelo nome, a descrição, o pagamento, o status, o valor alinhado à direita e os botões **Editar** e **Excluir**. A edição abre uma folha com valor, descrição, categoria e data. Pagamento, recorrência e notas ficam em **Mais detalhes**.
+
 ## Funcionalidades
 
-- Navegação por mês (`Jan`–`Dez`) e **Visão Anual**, com troca de ano.
-- Faixa de indicadores: saldo líquido, receitas, despesas, investimentos e taxa de poupança, com comparação ao período anterior quando há dados.
-- Planilha com inclusão rápida, edição direta nas células e formulário completo.
-- Categorias coloridas e categorias personalizadas.
+- Saldo do período = receitas − despesas − investimentos. Economia = (receitas − despesas) / receitas.
+- Comparação com o período anterior quando já existem lançamentos.
+- Categorias padrão e categorias criadas pela pessoa, cada uma com nome e cor.
 - Status `Pago` / `Pendente`, recorrência, duplicar e excluir com desfazer.
-- Busca, filtros, ordenação e rodapé com a soma filtrada.
-- Metas mensais por categoria de despesa.
-- Gráficos em canvas: despesas por categoria e fluxo de caixa do ano.
-- Tema claro e escuro, e moedas `R$ BRL`, `€ EUR` e `$ USD`.
-- Exportar CSV (UTF-8 com BOM, separador `;`), backup JSON, importar JSON, limpar dados e carregar o exemplo.
+- Metas mensais com barra de progresso, percentual e os estados dentro da meta, perto do limite e acima da meta.
+- Gráficos em canvas: despesas por categoria, com o nome e a barra de cada uma, e fluxo de caixa do ano.
+- Tema claro e escuro, e moedas `R$`, `€` e `US$`.
+- **Mais** reúne exportar CSV (UTF-8 com BOM, separador `;`), backup JSON, importar JSON, limpar dados e carregar o exemplo.
 
 Na primeira visita a planilha começa vazia. **Carregar dados de exemplo** preenche um ano de 2026 só para aquela conta.
-
-Saldo líquido = receitas − despesas − investimentos.  
-Taxa de poupança = (receitas − despesas) / receitas.
 
 ## Atalhos de teclado
 
 | Atalho | Ação |
 | --- | --- |
 | `N` | Abrir novo lançamento |
-| `/` | Focar a busca |
+| `/` | Ir para Lançamentos e focar a busca |
 | `T` | Alternar tema claro/escuro |
-| `←` `→` | Mês anterior / próximo (depois de dezembro, abre a visão anual) |
-| `Enter` | Confirmar edição de célula |
-| `Esc` | Cancelar edição ou fechar o painel |
+| `←` `→` | Período anterior / próximo |
+| `Esc` | Fechar o calendário, o menu ou a folha de lançamento |
 | `Ctrl+Z` / `Cmd+Z` | Desfazer a última exclusão |
 
 Os atalhos de letra não disparam enquanto você digita em um campo, nem na tela de acesso.
