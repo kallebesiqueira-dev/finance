@@ -238,7 +238,7 @@ img, svg, canvas { max-width: 100%; }
   padding: 0 12px;
 }
 
-.sheet-card textarea { min-height: 84px; padding: 10px 12px; resize: vertical; }
+.sheet-card textarea { min-height: 84px; padding: 10px 12px; resize: none; }
 #auth-form label[hidden] { display: none; }
 #auth-form .btn { width: 100%; min-height: 46px; margin-top: 4px; }
 .auth-error { margin: 0; color: var(--expense); font-size: 13px; font-weight: 700; }
@@ -1022,13 +1022,23 @@ html[data-theme="dark"] .hero-balance { background: #12312d; }
   max-height: calc(100dvh - 16px);
   overflow: hidden;
   border-radius: 22px 22px 0 0;
-  padding: 8px 16px calc(12px + env(safe-area-inset-bottom));
+  padding: 0;
   box-shadow: var(--shadow-lg);
 }
 .sheet-scroll {
   min-height: 0;
-  overflow: auto;
-  padding-bottom: 4px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-inline: 24px;
+  padding-block: 16px 20px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.sheet-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+.sheet-scroll::-webkit-scrollbar-track { background: transparent; }
+.sheet-scroll::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 999px;
 }
 .sheet-handle {
   width: 42px;
@@ -1050,8 +1060,23 @@ html[data-theme="dark"] .hero-balance { background: #12312d; }
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
+.entry-fields > *,
+.form-grid > * {
+  min-width: 0;
+  box-sizing: border-box;
+}
 .entry-fields label,
 .form-grid label { margin: 0; }
+.field-error {
+  color: var(--expense);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.sheet-card :is(input, select, textarea)[aria-invalid="true"],
+.entry-date:has(input[aria-invalid="true"]) .date-face {
+  border-color: var(--expense);
+}
 .amount-field input {
   font-family: var(--font-mono);
   font-weight: 650;
@@ -1115,8 +1140,8 @@ html[data-theme="dark"] .hero-balance { background: #12312d; }
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
   flex: 0 0 auto;
-  margin-top: 8px;
-  padding-top: 10px;
+  margin-top: 0;
+  padding: 12px 24px calc(12px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   background: var(--bg-elev);
 }
@@ -1237,14 +1262,15 @@ html[data-theme="dark"] .hero-balance { background: #12312d; }
   .picker { width: 340px; right: auto; }
   .sheet {
     inset: 0;
-    width: min(560px, calc(100% - 32px));
+    width: min(520px, calc(100% - 32px));
+    max-width: 520px;
     height: fit-content;
     margin: auto;
-    max-height: min(860px, 92dvh);
+    max-height: min(90vh, 720px);
   }
   .sheet-card {
     border-radius: 22px;
-    max-height: min(860px, 92dvh);
+    max-height: min(90vh, 720px);
   }
   .toast-stack { left: auto; width: min(380px, calc(100% - 32px)); bottom: 16px; }
   .category-form {

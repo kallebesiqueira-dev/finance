@@ -1053,6 +1053,7 @@
     $("entry-more").open = detailed;
     $("duplicate-entry").hidden = !tx;
     $("delete-entry").hidden = !tx;
+    clearEntryErrors();
     if (!$("entry-dialog").open) $("entry-dialog").showModal();
     const touchSheet = window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 768;
     if (touchSheet) {
@@ -1069,15 +1070,50 @@
     editingId = null;
   }
 
+  const ENTRY_ERRORS = {
+    "entry-amount": "Informe um valor maior que zero.",
+    "entry-desc": "Informe a descrição.",
+    "entry-date": "Informe a data.",
+  };
+
+  function clearEntryError(id) {
+    const error = $(`${id}-error`);
+    error.hidden = true;
+    error.textContent = "";
+    $(id).removeAttribute("aria-invalid");
+  }
+
+  function clearEntryErrors() {
+    Object.keys(ENTRY_ERRORS).forEach(clearEntryError);
+  }
+
+  function showEntryError(id) {
+    const error = $(`${id}-error`);
+    error.hidden = false;
+    error.textContent = ENTRY_ERRORS[id];
+    $(id).setAttribute("aria-invalid", "true");
+  }
+
   function saveEntry(event) {
     event.preventDefault();
+    clearEntryErrors();
     const amountDisplay = parseAmount($("entry-amount").value);
     const description = $("entry-desc").value.trim();
     const date = $("entry-date").value;
-    if (!description || !date || !Number.isFinite(amountDisplay) || amountDisplay <= 0) {
-      toast("Informe valor, descrição e data");
-      return;
+    let invalid = false;
+    if (!Number.isFinite(amountDisplay) || amountDisplay <= 0) {
+      showEntryError("entry-amount");
+      invalid = true;
     }
+    if (!description) {
+      showEntryError("entry-desc");
+      invalid = true;
+    }
+    if (!date) {
+      showEntryError("entry-date");
+      invalid = true;
+    }
+    if (invalid) return;
     const payload = {
       date,
       description,
@@ -1353,6 +1389,10 @@
     $("close-entry").addEventListener("click", closeEntry);
     $("cancel-entry").addEventListener("click", closeEntry);
     $("entry-form").addEventListener("submit", saveEntry);
+    Object.keys(ENTRY_ERRORS).forEach((id) => {
+      $(id).addEventListener("input", () => clearEntryError(id));
+      $(id).addEventListener("change", () => clearEntryError(id));
+    });
     document.querySelectorAll("[data-entry-type]").forEach((button) => {
       button.addEventListener("click", () => {
         $("entry-type").value = button.dataset.entryType;

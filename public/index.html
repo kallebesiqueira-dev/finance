@@ -340,7 +340,7 @@
   </div>
 
   <dialog class="sheet" id="entry-dialog" aria-labelledby="entry-title" tabindex="-1">
-    <form class="sheet-card" id="entry-form" autocomplete="off">
+    <form class="sheet-card" id="entry-form" autocomplete="off" novalidate>
       <div class="sheet-scroll">
       <div class="sheet-handle" aria-hidden="true"></div>
       <div class="sheet-head">
@@ -362,16 +362,19 @@
 
       <div class="entry-fields">
         <label class="amount-field">Valor
-          <input id="entry-amount" name="amount" type="text" inputmode="decimal" placeholder="0,00" required />
+          <input id="entry-amount" name="amount" type="text" inputmode="decimal" placeholder="0,00" required aria-describedby="entry-amount-error" />
+          <span class="field-error" id="entry-amount-error" hidden></span>
         </label>
         <label class="entry-date">Data
           <span class="date-face">
             <strong id="entry-date-label">DD/MM/AAAA</strong>
-            <input id="entry-date" name="date" type="date" required aria-label="Data do lançamento" />
+            <input id="entry-date" name="date" type="date" required aria-label="Data do lançamento" aria-describedby="entry-date-error" />
           </span>
+          <span class="field-error" id="entry-date-error" hidden></span>
         </label>
         <label class="field-wide">Descrição
-          <input id="entry-desc" name="description" type="text" maxlength="80" placeholder="Ex.: Supermercado" required />
+          <input id="entry-desc" name="description" type="text" maxlength="80" placeholder="Ex.: Supermercado" required aria-describedby="entry-desc-error" />
+          <span class="field-error" id="entry-desc-error" hidden></span>
         </label>
         <label class="field-wide">Categoria
           <select id="entry-category" name="categoryId"></select>

@@ -92,7 +92,7 @@ Os botões ficam entre 36px e 40px no computador e entre 40px e 44px no celular.
 
 A busca ocupa a largura da lista. Os filtros de tipo são **Todos**, **Receitas**, **Despesas** e **Investimentos**. O status é **Todos**, **Pagos** e **Pendentes**. As categorias aparecem como chips com o nome e um quadrado de cor, quebrando em linhas para todas ficarem visíveis. Com algum filtro ativo, a barra mostra a quantidade, o subtotal e **Limpar filtros**.
 
-Cada lançamento mostra a categoria pelo nome, a descrição, o pagamento, o status, o valor alinhado à direita e os botões **Editar** e **Excluir**. A folha de novo lançamento empilha valor, data, descrição e categoria com a mesma altura. No computador, valor e data dividem a primeira linha. Pagamento, recorrência e notas ficam em **Mais detalhes**. **Cancelar** e **Salvar** ficam lado a lado.
+Cada lançamento mostra a categoria pelo nome, a descrição, o pagamento, o status, o valor alinhado à direita e os botões **Editar** e **Excluir**. A folha de novo lançamento empilha valor, data, descrição e categoria com a mesma altura, com respiro dos dois lados para o anel de foco e a barra de rolagem. No computador, valor e data dividem a primeira linha e a janela cabe na tela com **Mais detalhes** fechado. Pagamento, recorrência e notas ficam em **Mais detalhes**. **Cancelar** e **Salvar** ficam lado a lado. Se faltar valor, descrição ou data, o aviso aparece em português logo abaixo do campo.
 
 ## Funcionalidades
 
