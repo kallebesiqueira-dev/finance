@@ -1,9 +1,7 @@
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "financas.planilha.v1";
   const THEME_KEY = "financas.theme";
-  const CURRENCY_KEY = "financas.currency";
 
   const MONTHS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
   const MONTHS_FULL = [
@@ -65,6 +63,9 @@
   let undoPayload = null;
   let undoTimer = 0;
   let cellEdit = null;
+  let saveTimer = 0;
+  let saveChain = Promise.resolve();
+  let ledgerReady = false;
 
   const $ = (id) => document.getElementById(id);
 
@@ -216,93 +217,103 @@
     };
   }
 
-  function buildSampleData() {
-    const rows = [];
-    const push = (year, month, day, description, categoryId, type, amount, method, status, recurring, notes) => {
-      rows.push({
-        id: uid(),
-        date: isoDate(year, month, day),
-        description,
-        categoryId,
-        type,
-        amount: round2(amount),
-        method,
-        status,
-        recurring,
-        notes: notes || "",
-      });
+  function setSync(status) {
+    const el = $("sync-status");
+    const labels = {
+      idle: "Salvo",
+      saving: "Salvando…",
+      saved: "Salvo",
+      error: "Erro ao salvar",
     };
-
-    for (let month = 0; month < 12; month += 1) {
-      const year = 2026;
-      const salary = 9200 + (month % 3) * 80;
-      const rent = 2450;
-      const condo = 680;
-      const market = 980 + month * 12;
-      const ifood = 180 + (month % 4) * 25;
-      const fuel = 320 + (month % 5) * 18;
-      const uber = 90 + (month % 3) * 20;
-      const health = month === 3 || month === 8 ? 540 : 160;
-      const leisure = month === 11 ? 720 : 210 + (month % 4) * 30;
-      const stream = 55.9;
-      const gym = 129.9;
-      const course = month % 2 === 0 ? 189 : 0;
-      const invest = 1200 + (month % 3) * 150;
-      const freelance = month === 2 || month === 6 || month === 10 ? 1800 + month * 20 : 0;
-
-      push(year, month, 5, "Salário CLT", "salario", "income", salary, "Transferência", "paid", true, "Folha mensal");
-      if (freelance) {
-        push(year, month, 18, "Projeto freelance", "freelance", "income", freelance, "Pix", month === 10 ? "pending" : "paid", false, "Entrega de interface");
-      }
-      push(year, month, 8, "Aluguel", "moradia", "expense", rent, "Boleto", "paid", true, "Apartamento");
-      push(year, month, 10, "Condomínio", "moradia", "expense", condo, "Boleto", "paid", true, "");
-      push(year, month, 12, "Supermercado", "alimentacao", "expense", market, "Débito", "paid", false, "Compra do mês");
-      push(year, month, 16, "Delivery", "alimentacao", "expense", ifood, "Crédito", "paid", false, "");
-      push(year, month, 7, "Combustível", "transporte", "expense", fuel, "Crédito", "paid", false, "");
-      push(year, month, 21, "Aplicativo de transporte", "transporte", "expense", uber, "Crédito", "paid", false, "");
-      push(year, month, 14, month === 3 || month === 8 ? "Consulta e exames" : "Farmácia", "saude", "expense", health, "Pix", "paid", false, "");
-      push(year, month, 22, month === 11 ? "Viagem de fim de ano" : "Cinema e jantar", "lazer", "expense", leisure, "Crédito", month === 11 ? "pending" : "paid", false, "");
-      push(year, month, 3, "Streaming", "assinaturas", "expense", stream, "Crédito", "paid", true, "Plano família");
-      push(year, month, 4, "Academia", "assinaturas", "expense", gym, "Débito", "paid", true, "");
-      if (course) push(year, month, 11, "Curso online", "educacao", "expense", course, "Pix", "paid", false, "");
-      push(year, month, 6, "Aporte mensal", "investimentos", "investment", invest, "Transferência", "paid", true, "Tesouro e ETF");
-      if (month === 11) {
-        push(year, month, 19, "Presentes", "outros", "expense", 340, "Pix", "pending", false, "Amigos e família");
-        push(year, month, 27, "Conta de luz", "moradia", "expense", 186.4, "Boleto", "pending", true, "");
-      }
-    }
-
-    return rows;
+    el.dataset.state = status;
+    el.textContent = labels[status] || "Salvo";
   }
 
-  function seedIfNeeded() {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      try {
-        applyImported(JSON.parse(raw), { persist: false });
-        return;
-      } catch (err) {
-        console.warn("Falha ao ler dados salvos, restaurando exemplo.", err);
-      }
-    }
-    state.categories = BUILTIN_CATEGORIES.map((c) => ({ ...c }));
-    state.budgets = { ...DEFAULT_BUDGETS };
-    state.transactions = buildSampleData();
-    persist();
-  }
-
-  function persist() {
-    const payload = {
+  function ledgerPayload() {
+    return {
       version: 1,
       categories: state.categories,
       budgets: state.budgets,
       transactions: state.transactions,
-      year: state.year,
-      month: state.month,
-      annual: state.annual,
+      preferences: {
+        currency: state.currency,
+        theme: document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light",
+        year: state.year,
+        month: state.month,
+        annual: state.annual,
+      },
     };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-    localStorage.setItem(CURRENCY_KEY, state.currency);
+  }
+
+  async function api(path, options = {}) {
+    const response = await fetch(path, {
+      ...options,
+      headers: {
+        ...(options.body ? { "content-type": "application/json" } : {}),
+        ...(options.headers || {}),
+      },
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(data.error || "request_failed");
+      error.status = response.status;
+      throw error;
+    }
+    return data;
+  }
+
+  async function saveNow() {
+    if (!ledgerReady) return;
+    setSync("saving");
+    await api("/api/ledger", {
+      method: "PUT",
+      body: JSON.stringify({ ledger: ledgerPayload() }),
+    });
+    setSync("saved");
+  }
+
+  function persist() {
+    if (!ledgerReady) return;
+    setSync("saving");
+    window.clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(() => {
+      saveChain = saveChain.then(saveNow).catch(() => {
+        setSync("error");
+        toast("Não foi possível salvar no servidor");
+      });
+    }, 220);
+  }
+
+  function applyLedger(ledger) {
+    applyImported(
+      {
+        categories: ledger.categories,
+        budgets: ledger.budgets,
+        transactions: ledger.transactions,
+        year: ledger.preferences?.year,
+        month: ledger.preferences?.month,
+        annual: ledger.preferences?.annual,
+      },
+      { persist: false },
+    );
+    if (ledger.preferences?.currency && RATES[ledger.preferences.currency]) {
+      state.currency = ledger.preferences.currency;
+    }
+    if (ledger.preferences?.theme) applyTheme(ledger.preferences.theme);
+  }
+
+  function renderIdentity(me) {
+    const badge = $("identity-badge");
+    const name = me.name || (me.kind === "key" ? "Chave de acesso" : "Conta");
+    $("identity-name").textContent = name;
+    $("identity-email").textContent = me.simulated
+      ? `${me.email || "prévia local"} · prévia simulada`
+      : me.email || "";
+    badge.hidden = false;
+  }
+
+  function renderEmptyBanner() {
+    $("empty-banner").hidden = state.transactions.length > 0;
   }
 
   function applyImported(data, { persist: shouldPersist = true } = {}) {
@@ -664,8 +675,8 @@
 
     const cx = width * 0.34;
     const cy = height * 0.5;
-    const radius = Math.min(width, height) * 0.32;
-    const inner = radius * 0.62;
+    const radius = Math.min(width, height) * 0.38;
+    const inner = radius * 0.74;
 
     if (!total) {
       ctx.fillStyle = cssVar("--ink-3");
@@ -693,10 +704,19 @@
     ctx.fill();
     ctx.globalCompositeOperation = "source-over";
 
+    const label = formatMoney(total);
+    const maxLabelWidth = inner * 1.62;
+    let fontSize = 11;
     ctx.fillStyle = cssVar("--ink");
-    ctx.font = "600 12px IBM Plex Mono, monospace";
     ctx.textAlign = "center";
-    ctx.fillText(formatMoney(total), cx, cy + 4);
+    ctx.textBaseline = "middle";
+    ctx.font = `600 ${fontSize}px "IBM Plex Mono", monospace`;
+    while (fontSize > 8 && ctx.measureText(label).width > maxLabelWidth) {
+      fontSize -= 0.5;
+      ctx.font = `600 ${fontSize}px "IBM Plex Mono", monospace`;
+    }
+    ctx.fillText(label, cx, cy);
+    ctx.textBaseline = "alphabetic";
 
     $("donut-legend").innerHTML = slices
       .map((slice) => {
@@ -784,6 +804,7 @@
     renderTable();
     renderBudgets();
     renderCharts();
+    renderEmptyBanner();
   }
 
   function toast(message, { undo = false } = {}) {
@@ -1059,6 +1080,7 @@
     $("theme-toggle").addEventListener("click", () => {
       const current = document.documentElement.getAttribute("data-theme");
       applyTheme(current === "dark" ? "light" : "dark");
+      persist();
       renderCharts();
     });
 
@@ -1279,16 +1301,7 @@
       if (action === "export-json") exportJson();
       if (action === "import-json") $("import-file").click();
       if (action === "restore-sample") {
-        if (!window.confirm("Restaurar os dados de exemplo? Os lançamentos atuais serão substituídos.")) return;
-        state.categories = BUILTIN_CATEGORIES.map((c) => ({ ...c }));
-        state.budgets = { ...DEFAULT_BUDGETS };
-        state.transactions = buildSampleData();
-        state.year = 2026;
-        state.month = 11;
-        state.annual = false;
-        persist();
-        renderAll();
-        toast("Exemplo restaurado");
+        loadSample();
       }
       if (action === "clear-data") {
         if (!window.confirm("Limpar todos os lançamentos? Esta ação pode ser desfeita só com um backup.")) return;
@@ -1362,24 +1375,45 @@
     });
   }
 
-  function initPeriodFromToday() {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) return;
-    const now = new Date();
-    state.year = now.getFullYear();
-    state.month = now.getMonth();
+  async function loadSample() {
+    if (state.transactions.length && !window.confirm("Carregar os dados de exemplo? Os lançamentos atuais serão substituídos.")) {
+      return;
+    }
+    try {
+      setSync("saving");
+      const data = await api("/api/sample", { method: "POST" });
+      applyLedger(data.ledger);
+      setSync("saved");
+      $("qa-date").value = defaultDateForPeriod();
+      renderAll();
+      toast("Exemplo carregado");
+    } catch (error) {
+      setSync("error");
+      toast("Não foi possível carregar o exemplo");
+    }
   }
 
-  function boot() {
+  async function boot() {
     const theme = localStorage.getItem(THEME_KEY);
     applyTheme(theme === "dark" ? "dark" : "light");
-    const currency = localStorage.getItem(CURRENCY_KEY);
-    if (currency && RATES[currency]) state.currency = currency;
-    initPeriodFromToday();
-    seedIfNeeded();
-    if (!localStorage.getItem(STORAGE_KEY)) persist();
-    $("qa-date").value = defaultDateForPeriod();
     bindEvents();
+    $("load-sample").addEventListener("click", () => loadSample());
+    try {
+      const me = await api("/api/me");
+      renderIdentity(me);
+      const stored = await api("/api/ledger");
+      applyLedger(stored.ledger);
+      ledgerReady = true;
+      setSync("saved");
+    } catch (error) {
+      ledgerReady = false;
+      setSync("error");
+      $("identity-name").textContent = "Sessão indisponível";
+      $("identity-email").textContent = "Entre novamente para ver sua planilha";
+      $("identity-badge").hidden = false;
+      toast("Não foi possível carregar seus dados");
+    }
+    $("qa-date").value = defaultDateForPeriod();
     renderAll();
   }
 

@@ -178,6 +178,85 @@ canvas {
   font-size: 12px;
 }
 
+.session-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.identity-badge {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 220px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-soft);
+}
+
+.identity-badge strong,
+.identity-badge span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.identity-badge strong {
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.identity-badge span {
+  color: var(--ink-3);
+  font-size: 11.5px;
+}
+
+.sync-status {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.sync-status[data-state="saved"] {
+  color: var(--income);
+}
+
+.sync-status[data-state="saving"] {
+  color: var(--warn);
+}
+
+.sync-status[data-state="error"] {
+  color: var(--expense);
+}
+
+.empty-banner[hidden],
+.identity-badge[hidden] {
+  display: none;
+}
+
+.empty-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 14px 16px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-soft);
+}
+
+.empty-banner p {
+  margin: 3px 0 0;
+  color: var(--ink-3);
+  font-size: 12.5px;
+}
+
 .topbar-controls {
   display: flex;
   align-items: center;
@@ -1047,6 +1126,21 @@ html[data-theme="dark"] .icon-moon {
 
   .topbar {
     flex-wrap: wrap;
+    align-items: stretch;
+  }
+
+  .session-meta {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .identity-badge {
+    max-width: none;
+    flex: 1;
+  }
+
+  .empty-banner {
+    flex-direction: column;
     align-items: stretch;
   }
 

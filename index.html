@@ -28,6 +28,14 @@
       </div>
     </div>
 
+    <div class="session-meta">
+      <div class="identity-badge" id="identity-badge" hidden>
+        <strong id="identity-name">—</strong>
+        <span id="identity-email"></span>
+      </div>
+      <span class="sync-status" id="sync-status" data-state="idle">Salvo</span>
+    </div>
+
     <div class="topbar-controls">
       <div class="currency-switch" role="group" aria-label="Moeda de exibição">
         <button type="button" class="currency-btn is-active" data-currency="BRL" aria-pressed="true">R$ BRL</button>
@@ -55,7 +63,7 @@
           <button type="button" role="menuitem" data-action="export-json">Backup JSON</button>
           <button type="button" role="menuitem" data-action="import-json">Importar JSON</button>
           <hr />
-          <button type="button" role="menuitem" data-action="restore-sample">Restaurar exemplo</button>
+          <button type="button" role="menuitem" data-action="restore-sample">Carregar dados de exemplo</button>
           <button type="button" role="menuitem" class="danger" data-action="clear-data">Limpar dados</button>
         </div>
         <input type="file" id="import-file" accept="application/json,.json" hidden />
@@ -86,6 +94,14 @@
 
     <div class="workspace">
       <section class="panel sheet-panel" id="planilha">
+        <div class="empty-banner" id="empty-banner" hidden>
+          <div>
+            <strong>Sua planilha está vazia</strong>
+            <p>Os lançamentos ficam salvos na sua conta. Você pode começar do zero ou carregar um exemplo.</p>
+          </div>
+          <button type="button" class="btn btn-primary" id="load-sample">Carregar dados de exemplo</button>
+        </div>
+
         <div class="panel-head">
           <div>
             <h1>Lançamentos</h1>
