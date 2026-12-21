@@ -73,11 +73,7 @@
         </div>
       </div>
 
-      <div class="identity-badge" id="identity-badge" hidden>
-        <strong id="identity-name">—</strong>
-        <span id="identity-email"></span>
-        <span class="sync-status" id="sync-status" data-state="idle">Salvo</span>
-      </div>
+      <span class="sync-status topbar-sync" id="sync-status" data-state="idle">Salvo</span>
 
       <div class="topbar-controls">
         <div class="currency-switch desktop-only" role="group" aria-label="Moeda de exibição">
@@ -85,16 +81,8 @@
           <button type="button" class="currency-btn" data-currency="EUR" aria-pressed="false">€</button>
           <button type="button" class="currency-btn" data-currency="USD" aria-pressed="false">US$</button>
         </div>
-        <label class="currency-select mobile-only">
-          <span class="sr-only">Moeda de exibição</span>
-          <select id="currency-select" aria-label="Moeda de exibição">
-            <option value="BRL">R$</option>
-            <option value="EUR">€</option>
-            <option value="USD">US$</option>
-          </select>
-        </label>
 
-        <button type="button" class="icon-btn" id="theme-toggle" aria-label="Alternar tema claro e escuro" title="Tema (T)">
+        <button type="button" class="icon-btn desktop-only" id="theme-toggle" data-theme-toggle aria-label="Alternar tema claro e escuro" title="Tema (T)">
           <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true">
             <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.7"/>
             <path d="M12 3v1.6M12 19.4V21M4.9 4.9l1.1 1.1M18 18l1.1 1.1M3 12h1.6M19.4 12H21M4.9 19.1 6 18M18 6l1.1-1.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
@@ -105,22 +93,35 @@
         </button>
 
         <div class="menu-wrap">
-          <button type="button" class="btn btn-ghost" id="data-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Mais opções">
-            <svg class="menu-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 4.5h10M3 8h10M3 11.5h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-            <span class="menu-label">Mais</span>
-          </button>
+          <button type="button" class="icon-btn hamburger" id="nav-toggle" aria-haspopup="menu" aria-expanded="false" aria-controls="data-menu" aria-label="Abrir menu">☰</button>
+          <button type="button" class="btn btn-ghost desktop-only" id="data-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="data-menu">Mais</button>
           <div class="menu" id="data-menu" role="menu" hidden>
+            <div class="menu-account" id="identity-badge" hidden>
+              <strong id="identity-name">Conta</strong>
+              <span id="identity-email"></span>
+              <span class="sync-status" id="menu-sync" data-state="idle">Salvo</span>
+            </div>
+            <div class="menu-currency mobile-only">
+              <span>Moeda</span>
+              <select id="currency-select" aria-label="Moeda de exibição">
+                <option value="BRL">R$ Real</option>
+                <option value="EUR">€ Euro</option>
+                <option value="USD">US$ Dólar</option>
+              </select>
+            </div>
+            <button type="button" class="mobile-only" data-theme-toggle>Alternar tema</button>
             <button type="button" role="menuitem" data-action="export-csv">Exportar CSV</button>
             <button type="button" role="menuitem" data-action="export-json">Backup JSON</button>
             <button type="button" role="menuitem" data-action="import-json">Importar JSON</button>
-            <hr />
             <button type="button" role="menuitem" data-action="restore-sample">Carregar dados de exemplo</button>
             <button type="button" role="menuitem" class="danger" data-action="clear-data">Limpar dados</button>
+            <hr />
+            <button type="button" class="danger" data-logout>Sair</button>
           </div>
           <input type="file" id="import-file" accept="application/json,.json" hidden />
         </div>
 
-        <button type="button" class="btn btn-ghost" id="logout-btn">Sair</button>
+        <button type="button" class="btn btn-ghost desktop-only" data-logout>Sair</button>
         <button type="button" class="btn btn-primary" id="open-entry">
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
           Novo lançamento
@@ -235,7 +236,7 @@
           <div class="toolbar">
             <label class="search-field">
               <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10.2 10.2 3.1 3.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-              <input type="search" id="search-input" placeholder="Buscar por descrição, categoria ou valor..." aria-label="Buscar por descrição, categoria ou valor" autocomplete="off" />
+              <input type="search" id="search-input" placeholder="Buscar lançamentos" aria-label="Buscar por descrição, categoria ou valor" autocomplete="off" />
               <button type="button" class="search-clear" id="search-clear" aria-label="Limpar busca" hidden>×</button>
             </label>
 
@@ -292,20 +293,22 @@
             </div>
           </div>
           <form class="category-form" id="category-form" autocomplete="off">
-            <label>Nome
+            <label class="field field-name">Nome
               <input id="cat-name" type="text" maxlength="28" placeholder="Ex.: Pets" required />
             </label>
-            <label>Tipo
+            <label class="field field-type">Tipo
               <select id="cat-type" aria-label="Tipo da categoria">
                 <option value="expense">Despesa</option>
                 <option value="income">Receita</option>
                 <option value="investment">Investimento</option>
               </select>
             </label>
-            <label>Cor
-              <input id="cat-color" type="color" value="#0f766e" aria-label="Cor da categoria" />
-            </label>
-            <button type="submit" class="btn btn-primary">Criar categoria</button>
+            <div class="field-actions">
+              <label class="field field-color">Cor
+                <input id="cat-color" type="color" value="#0f766e" aria-label="Cor da categoria" />
+              </label>
+              <button type="submit" class="btn btn-primary">Criar categoria</button>
+            </div>
           </form>
           <ul class="category-manage" id="category-manage"></ul>
         </section>

@@ -36,7 +36,7 @@ Os valores são gravados em reais (BRL). A troca de moeda só altera a exibiçã
 
 Rotas de acesso: `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout` e `GET /api/me`.
 
-O cabeçalho mostra o nome, o e-mail e o estado **Salvo**, **Salvando…** ou **Erro ao salvar**. No celular o e-mail fica oculto para a barra caber em uma linha; o estado continua ao lado do nome.
+O cabeçalho não mostra o nome da pessoa. No computador ele traz a marca, o estado **Salvo**, **Salvando…** ou **Erro ao salvar**, a moeda, o tema, **Mais** e **Sair**. No celular a barra fica só com a marca e o botão **☰**, que abre a conta (nome, e-mail e estado), a moeda, o tema, exportar, importar e **Sair**.
 
 ## Armazenamento
 
@@ -86,7 +86,9 @@ O app tem três seções. No computador elas ficam em abas no topo; no celular, 
 - **Lançamentos:** busca, filtros e a lista agrupada por data.
 - **Metas:** limite mensal de cada categoria de despesa e as categorias personalizadas.
 
-O período fica no topo da área de trabalho: setas para o período anterior e o próximo, o nome do mês (por exemplo **Dezembro 2026**) e os atalhos **Este mês**, **Mês passado**, **Trimestre**, **Ano** e **Personalizado**. Tocar no nome abre o calendário de meses. Em **Personalizado** aparecem as datas inicial e final, no formato `DD/MM/AAAA`.
+O período fica no topo da área de trabalho: setas para o período anterior e o próximo, o nome do mês (por exemplo **Dezembro 2026**) e os atalhos em duas linhas — **Este mês**, **Mês passado** e **Trimestre** na primeira, **Ano** e **Personalizado** na segunda, com as duas colunas de baixo alinhadas à largura das três de cima. Tocar no nome abre o calendário de meses. Em **Personalizado** aparecem as datas inicial e final, no formato `DD/MM/AAAA`.
+
+Os botões de ação têm 36px de altura. Na área de metas, o nome da categoria, o percentual, o valor gasto e o campo **Meta mensal** ficam na mesma linha de cada cartão. O formulário de categoria alinha nome, tipo, cor e **Criar categoria** na mesma altura.
 
 A busca ocupa a largura da lista. Os filtros de tipo são **Todos**, **Receitas**, **Despesas** e **Investimentos**. O status é **Todos**, **Pagos** e **Pendentes**. As categorias aparecem como chips com o nome e um quadrado de cor. Com algum filtro ativo, a barra mostra a quantidade, o subtotal e **Limpar filtros**.
 
@@ -101,7 +103,7 @@ Cada lançamento mostra a categoria pelo nome, a descrição, o pagamento, o sta
 - Metas mensais com barra de progresso, percentual e os estados dentro da meta, perto do limite e acima da meta.
 - Gráficos em canvas: despesas por categoria, com o nome e a barra de cada uma, e fluxo de caixa do ano.
 - Tema claro e escuro, e moedas `R$`, `€` e `US$`.
-- **Mais** reúne exportar CSV (UTF-8 com BOM, separador `;`), backup JSON, importar JSON, limpar dados e carregar o exemplo.
+- **Mais** no computador, e o menu **☰** no celular, reúnem exportar CSV (UTF-8 com BOM, separador `;`), backup JSON, importar JSON, limpar dados e carregar o exemplo.
 
 Na primeira visita a planilha começa vazia. **Carregar dados de exemplo** preenche um ano de 2026 só para aquela conta.
 

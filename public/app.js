@@ -249,9 +249,10 @@
 
   function setSync(status) {
     const labels = { idle: "Salvo", saving: "Salvando…", saved: "Salvo", error: "Erro ao salvar" };
-    const el = $("sync-status");
-    el.dataset.state = status;
-    el.textContent = labels[status] || "Salvo";
+    document.querySelectorAll(".sync-status").forEach((el) => {
+      el.dataset.state = status;
+      el.textContent = labels[status] || "Salvo";
+    });
   }
 
   function ledgerPayload() {
@@ -692,7 +693,8 @@
               <span style="width:${width.toFixed(1)}%"></span>
             </div>
             <p class="goal-meta"><span>${escapeHtml(formatMoney(spent))} de ${escapeHtml(formatMoney(limit || 0))}</span><span>${limit > 0 ? status : ""}</span></p>
-            <label class="goal-edit">Meta mensal
+            <label class="goal-edit">
+              <span>Meta mensal</span>
               <input data-budget-input="${escapeHtml(category.id)}" inputmode="decimal" value="${escapeHtml(formatPlainAmount(monthly))}" aria-label="Meta mensal de ${escapeHtml(category.name)}" />
             </label>
           </article>`;
@@ -706,8 +708,8 @@
       return `
         <li>
           ${categoryPill(category)}
-          <span class="muted">${escapeHtml(TYPES[category.type])} · ${used}</span>
-          ${category.builtin ? '<span class="muted">Padrão</span>' : `<button type="button" class="btn btn-ghost" data-del-cat="${escapeHtml(category.id)}">Excluir</button>`}
+          <span class="cat-meta">${escapeHtml(TYPES[category.type])} · ${used}</span>
+          ${category.builtin ? '<span class="cat-fixed">Padrão</span>' : `<button type="button" class="btn btn-ghost" data-del-cat="${escapeHtml(category.id)}">Excluir</button>`}
         </li>`;
     }).join("");
   }
@@ -1128,10 +1130,22 @@
   function closeMenu() {
     $("data-menu").hidden = true;
     $("data-menu-btn").setAttribute("aria-expanded", "false");
+    $("nav-toggle").setAttribute("aria-expanded", "false");
+  }
+
+  function toggleMenu(event) {
+    event.stopPropagation();
+    const open = $("data-menu").hidden;
+    $("data-menu").hidden = !open;
+    const expanded = String(open);
+    $("data-menu-btn").setAttribute("aria-expanded", expanded);
+    $("nav-toggle").setAttribute("aria-expanded", expanded);
   }
 
   function bindEvents() {
-    $("theme-toggle").addEventListener("click", toggleTheme);
+    document.querySelectorAll("[data-theme-toggle]").forEach((button) => {
+      button.addEventListener("click", toggleTheme);
+    });
     $("auth-theme-toggle").addEventListener("click", toggleTheme);
     document.querySelectorAll(".currency-btn").forEach((button) => {
       button.addEventListener("click", () => setCurrency(button.dataset.currency));
@@ -1278,12 +1292,8 @@
       persist();
       renderAll();
     });
-    $("data-menu-btn").addEventListener("click", (event) => {
-      event.stopPropagation();
-      const open = $("data-menu").hidden;
-      $("data-menu").hidden = !open;
-      $("data-menu-btn").setAttribute("aria-expanded", String(open));
-    });
+    $("data-menu-btn").addEventListener("click", toggleMenu);
+    $("nav-toggle").addEventListener("click", toggleMenu);
     document.addEventListener("click", (event) => {
       if (!event.target.closest(".period-anchor")) closePicker();
       if (!event.target.closest(".menu-wrap")) closeMenu();
@@ -1436,26 +1446,29 @@
           : error.message;
       }
     });
-    $("logout-btn").addEventListener("click", async () => {
-      try {
-        await api("/api/auth/logout", { method: "POST" });
-      } catch (error) {
-        // A tela de acesso volta mesmo se a saída remota falhar.
-      }
-      ledgerReady = false;
-      state.transactions = [];
-      state.categories = BUILTIN_CATEGORIES.map((category) => ({ ...category }));
-      state.budgets = { ...DEFAULT_BUDGETS };
-      state.search = "";
-      state.typeFilter = "all";
-      state.statusFilter = "all";
-      state.categoryFilter = "all";
-      $("identity-badge").hidden = true;
-      $("auth-name").value = "";
-      $("auth-email").value = "";
-      $("auth-password").value = "";
-      setAuthMode("login");
-      showAuth();
+    document.querySelectorAll("[data-logout]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        closeMenu();
+        try {
+          await api("/api/auth/logout", { method: "POST" });
+        } catch (error) {
+          // A tela de acesso volta mesmo se a saída remota falhar.
+        }
+        ledgerReady = false;
+        state.transactions = [];
+        state.categories = BUILTIN_CATEGORIES.map((category) => ({ ...category }));
+        state.budgets = { ...DEFAULT_BUDGETS };
+        state.search = "";
+        state.typeFilter = "all";
+        state.statusFilter = "all";
+        state.categoryFilter = "all";
+        $("identity-badge").hidden = true;
+        $("auth-name").value = "";
+        $("auth-email").value = "";
+        $("auth-password").value = "";
+        setAuthMode("login");
+        showAuth();
+      });
     });
   }
 
