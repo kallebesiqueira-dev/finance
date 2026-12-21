@@ -337,6 +337,7 @@
 
   <dialog class="sheet" id="entry-dialog" aria-labelledby="entry-title">
     <form class="sheet-card" id="entry-form" autocomplete="off">
+      <div class="sheet-scroll">
       <div class="sheet-handle" aria-hidden="true"></div>
       <div class="sheet-head">
         <div>
@@ -355,19 +356,23 @@
       </div>
       <input type="hidden" id="entry-type" value="expense" />
 
-      <label class="amount-field">Valor
-        <input id="entry-amount" name="amount" type="text" inputmode="decimal" placeholder="0,00" required />
-      </label>
-      <label>Descrição
-        <input id="entry-desc" name="description" type="text" maxlength="80" placeholder="Ex.: Supermercado" required />
-      </label>
-      <label>Categoria
-        <select id="entry-category" name="categoryId"></select>
-      </label>
-      <label class="date-field entry-date">Data
-        <strong id="entry-date-label">DD/MM/AAAA</strong>
-        <input id="entry-date" name="date" type="date" required aria-label="Data do lançamento" />
-      </label>
+      <div class="entry-fields">
+        <label class="amount-field">Valor
+          <input id="entry-amount" name="amount" type="text" inputmode="decimal" placeholder="0,00" required />
+        </label>
+        <label class="entry-date">Data
+          <span class="date-face">
+            <strong id="entry-date-label">DD/MM/AAAA</strong>
+            <input id="entry-date" name="date" type="date" required aria-label="Data do lançamento" />
+          </span>
+        </label>
+        <label class="field-wide">Descrição
+          <input id="entry-desc" name="description" type="text" maxlength="80" placeholder="Ex.: Supermercado" required />
+        </label>
+        <label class="field-wide">Categoria
+          <select id="entry-category" name="categoryId"></select>
+        </label>
+      </div>
 
       <details class="more-details" id="entry-more">
         <summary>Mais detalhes</summary>
@@ -397,6 +402,7 @@
           </label>
         </div>
       </details>
+      </div>
 
       <div class="sheet-actions">
         <button type="button" class="btn btn-ghost" id="duplicate-entry" hidden>Duplicar</button>

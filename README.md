@@ -88,11 +88,11 @@ O app tem três seções. No computador elas ficam em abas no topo; no celular, 
 
 O período fica no topo da área de trabalho: setas para o período anterior e o próximo, o nome do mês (por exemplo **Dezembro 2026**) e os atalhos em duas linhas — **Este mês**, **Mês passado** e **Trimestre** na primeira, **Ano** e **Personalizado** na segunda, com as duas colunas de baixo alinhadas à largura das três de cima. Tocar no nome abre o calendário de meses. Em **Personalizado** aparecem as datas inicial e final, no formato `DD/MM/AAAA`.
 
-Os botões de ação têm 36px de altura. Na área de metas, o nome da categoria, o percentual, o valor gasto e o campo **Meta mensal** ficam na mesma linha de cada cartão. O formulário de categoria alinha nome, tipo, cor e **Criar categoria** na mesma altura.
+Os botões ficam entre 36px e 40px no computador e entre 40px e 44px no celular. Na área de metas, o nome da categoria, o percentual, o valor gasto e o campo **Meta mensal** ficam na mesma linha de cada cartão. O formulário de categoria alinha nome, tipo, cor e **Criar categoria** na mesma altura.
 
 A busca ocupa a largura da lista. Os filtros de tipo são **Todos**, **Receitas**, **Despesas** e **Investimentos**. O status é **Todos**, **Pagos** e **Pendentes**. As categorias aparecem como chips com o nome e um quadrado de cor, quebrando em linhas para todas ficarem visíveis. Com algum filtro ativo, a barra mostra a quantidade, o subtotal e **Limpar filtros**.
 
-Cada lançamento mostra a categoria pelo nome, a descrição, o pagamento, o status, o valor alinhado à direita e os botões **Editar** e **Excluir**. A edição abre uma folha com valor, descrição, categoria e data. Pagamento, recorrência e notas ficam em **Mais detalhes**.
+Cada lançamento mostra a categoria pelo nome, a descrição, o pagamento, o status, o valor alinhado à direita e os botões **Editar** e **Excluir**. A folha de novo lançamento empilha valor, data, descrição e categoria com a mesma altura. No computador, valor e data dividem a primeira linha. Pagamento, recorrência e notas ficam em **Mais detalhes**. **Cancelar** e **Salvar** ficam lado a lado.
 
 ## Funcionalidades
 
